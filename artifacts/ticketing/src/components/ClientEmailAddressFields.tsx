@@ -6,6 +6,10 @@ export function parseClientEmailAddresses(value: string | null | undefined): str
   return value ? [...new Set(value.split(/[;,\s]+/).map((email) => email.trim().toLowerCase()).filter(Boolean))] : [];
 }
 
+export function removeClientEmailAddressAt(addresses: string[], indexToRemove: number): string[] {
+  return addresses.filter((_, index) => index !== indexToRemove);
+}
+
 function emailAddressEntriesOverlap(left: string, right: string): boolean {
   const normalizedLeft = left.trim().toLowerCase();
   const normalizedRight = right.trim().toLowerCase();
@@ -32,7 +36,7 @@ export function getClientEmailAddressConflicts(
 
 interface ClientEmailAddressFieldsProps {
   addresses: string[];
-  onChange: (addresses: string[]) => void;
+  onChange: (addresses: string[] | ((current: string[]) => string[])) => void;
   associations: ClientEmailAddressAssociation[];
   clientId?: number;
   emailLabel: string;
@@ -76,7 +80,7 @@ export default function ClientEmailAddressFields({
           .filter((association) => association.clientId === clientId)
           .flatMap((association) => association.sources));
         return (
-          <Box key={index}>
+          <Box key={`${address}-${index}`}>
             <Stack direction="row" spacing={1} alignItems="center">
               <TextField
                 fullWidth
@@ -90,8 +94,9 @@ export default function ClientEmailAddressFields({
                 data-testid={`input-client-email-${index}`}
               />
               <IconButton
+                type="button"
                 aria-label={removeLabel}
-                onClick={() => onChange(addresses.filter((_, itemIndex) => itemIndex !== index))}
+                onClick={() => onChange((current) => removeClientEmailAddressAt(current, index))}
                 size="small"
                 data-testid={`button-remove-client-email-${index}`}
               >

@@ -349,7 +349,7 @@ describe("forwarded inbound ticket creation", () => {
     });
   });
 
-  it("keeps explicit client-contact matching for forwarded subjects", async () => {
+  it("does not associate a forwarded subject to the forwarding account when the original sender is unknown", async () => {
     await createTicketFromEmail({
       ...baseInput,
       originalSenderEmail: undefined,
@@ -359,7 +359,11 @@ describe("forwarded inbound ticket creation", () => {
     const ticket = mocks.inserts.find(({ table }) => table === mocks.tables.ticketsTable)?.values;
     expect(ticket).toMatchObject({
       resource: "forwarder@forwarding.example",
-      clientId: 21,
+      clientId: null,
+      suggestedClientId: null,
+      emailClientAssociationReason: "no_match",
+      emailClientAssociationSource: null,
+      emailClientAssociationForwarded: true,
     });
   });
 

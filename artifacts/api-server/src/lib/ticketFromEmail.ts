@@ -320,10 +320,12 @@ export async function createTicketFromEmail(input: EmailTicketInput): Promise<Em
   // Automatic matching uses only email/PEC contacts saved on the client
   // profile, including an explicit email wildcard.
   const outerSenderAssociation = await getInboundClientAssociation(orgId, fromEmail);
-  let clientAssociation = outerSenderAssociation;
+  let clientAssociation = isForwarded
+    ? { clientId: null, suggestedClientId: null }
+    : outerSenderAssociation;
   let originalSenderAssociation: ReturnType<typeof resolveEmailClientAssociation> | undefined;
   let matchedOriginalSender = false;
-  if (hasDifferentOriginalSender) {
+  if (isForwarded && originalSenderEmail && originalSenderAvailable) {
     originalSenderAssociation = await getInboundClientAssociation(orgId, originalSenderEmail);
     clientAssociation = chooseForwardedEmailAssociation(outerSenderAssociation, originalSenderAssociation);
     matchedOriginalSender = clientAssociation.clientId != null &&
