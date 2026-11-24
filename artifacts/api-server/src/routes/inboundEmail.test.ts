@@ -32,7 +32,33 @@ describe("inbound email webhook threading metadata", () => {
     vi.clearAllMocks();
   });
 
-  it("passes the forwarded sender, message ID, and provider conversation ID into ticket processing", async () => {
+  it.each([
+    {
+      format: "a forwarded-message separator",
+      subject: "Fwd: Support request",
+      text: "FYI\n\n---------- Forwarded message ---------\nFrom: customer@acme.example\nSubject: Support request",
+      originalSenderEmail: "customer@acme.example",
+    },
+    {
+      format: "inline Italian headers without a separator",
+      subject: "Re: Richiesta cliente",
+      text: [
+        "Ciao, ti inoltro la mail.",
+        "",
+        "Da: Cliente Demo cliente@example.test",
+        "Inviato: lunedì 23 novembre 2026 17:01",
+        "A: Mittente Esterno <inoltrante@example.test>",
+        "Oggetto: Re: Richiesta cliente",
+        "",
+        "Possiamo procedere con l'addebito?",
+      ].join("\n"),
+      originalSenderEmail: "cliente@example.test",
+    },
+  ])("passes the original sender from $format into ticket processing", async ({
+    subject,
+    text,
+    originalSenderEmail,
+  }) => {
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
@@ -50,9 +76,9 @@ describe("inbound email webhook threading metadata", () => {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        from: "Forwarding Service <forwarder@forwarding.example>",
-        subject: "Fwd: Support request",
-        text: "FYI\n\n---------- Forwarded message ---------\nFrom: customer@acme.example\nSubject: Support request",
+        from: "Mittente Esterno <inoltrante@example.test>",
+        subject,
+        text,
         messageId: "<forwarded-message@forwarding.example>",
         conversationId: "conversation-789",
       }),
@@ -60,8 +86,8 @@ describe("inbound email webhook threading metadata", () => {
 
     expect(response.status).toBe(200);
     expect(mocks.processInboundEmail).toHaveBeenCalledWith(expect.objectContaining({
-      fromEmail: "forwarder@forwarding.example",
-      originalSenderEmail: "customer@acme.example",
+      fromEmail: "inoltrante@example.test",
+      originalSenderEmail,
       messageId: "<forwarded-message@forwarding.example>",
       conversationId: "conversation-789",
     }));

@@ -1,10 +1,33 @@
 import { decodeBodyText, parseHeaders, parseMimeMessage } from "./pecUtils";
 import { normalizeSenderEmail } from "./emailClientAssociation";
 
+const SENDER_HEADER = /^(?:from|da|mittente):\s*(.+)$/i;
+const FORWARDED_METADATA_HEADERS = new Set([
+  "to",
+  "sent",
+  "date",
+  "subject",
+  "cc",
+  "bcc",
+  "reply-to",
+  "a",
+  "inviato",
+  "data",
+  "oggetto",
+  "copia",
+  "rispondi-a",
+]);
+
 function validatedSender(raw: string | null | undefined): string | null {
   if (!raw) return null;
-  const match = /^(.+?)\s*<([^>]+)>\s*$/.exec(raw.trim());
-  return normalizeSenderEmail(match?.[2] ?? raw);
+  const trimmed = raw.trim();
+  const namedAddress = /^(.+?)\s*<([^>]+)>\s*$/.exec(trimmed);
+  if (namedAddress) return normalizeSenderEmail(namedAddress[2]);
+
+  const emailCandidates = trimmed.match(/[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) ?? [];
+  const senders = new Set(emailCandidates.map(normalizeSenderEmail).filter(Boolean));
+  if (senders.size === 1) return [...senders][0];
+  return normalizeSenderEmail(trimmed);
 }
 
 export function extractSenderFromRawEmail(rawEmail: string): string | null {
@@ -14,30 +37,57 @@ export function extractSenderFromRawEmail(rawEmail: string): string | null {
   return validatedSender(headers.from);
 }
 
-export function extractForwardedSender(text: string): string | null {
-  const marker = /(?:^|\n)\s*(?:-{2,}\s*(?:forwarded message|original message|messaggio inoltrato|messaggio originale)\s*-{2,}|begin forwarded message:|inizio messaggio inoltrato:)\s*(?:\r?\n)/ig;
-  const match = marker.exec(text);
-  if (!match) return null;
-
-  const lines = text.slice(marker.lastIndex).split(/\r?\n/);
-  while (lines[0]?.trim() === "") lines.shift();
-
-  // Forwarded headers vary by mail client and locale; keep scanning only the
-  // contiguous header block so a From line in the forwarded body is ignored.
+function senderFromHeaderBlock(lines: string[], requireForwardedMetadata: boolean): string | null {
   const headerLines: string[] = [];
   for (const line of lines) {
     if (!line.trim()) break;
     if (!/^[\w-]+:\s*/.test(line)) break;
     headerLines.push(line);
   }
+
   const senders = new Set(
     headerLines
-      .map((line) => /^(?:from|da|mittente):\s*(.+)$/i.exec(line))
-      .filter((match): match is RegExpExecArray => Boolean(match))
-      .map((match) => validatedSender(match[1]))
+      .map((line) => SENDER_HEADER.exec(line.trim())?.[1])
+      .filter((sender): sender is string => Boolean(sender))
+      .map(validatedSender)
       .filter((sender): sender is string => sender != null),
   );
-  return senders.size === 1 ? [...senders][0] : null;
+  if (senders.size !== 1) return null;
+
+  if (requireForwardedMetadata) {
+    const metadataHeaders = new Set(
+      headerLines
+        .map((line) => /^([\w-]+):\s*/.exec(line.trim())?.[1].toLowerCase())
+        .filter((header): header is string => Boolean(header && FORWARDED_METADATA_HEADERS.has(header))),
+    );
+    // Without a recognized forwarding separator, require at least two more
+    // standard headers so an arbitrary "From:" line in message text is ignored.
+    if (metadataHeaders.size < 2) return null;
+  }
+
+  return [...senders][0];
+}
+
+export function extractForwardedSender(text: string): string | null {
+  const marker = /(?:^|\n)\s*(?:-{2,}\s*(?:forwarded message|original message|messaggio inoltrato|messaggio originale)\s*-{2,}|begin forwarded message:|inizio messaggio inoltrato:)\s*(?:\r?\n)/ig;
+  const match = marker.exec(text);
+  if (!match) {
+    const lines = text.split(/\r?\n/);
+    const senders = new Set<string>();
+    for (let index = 0; index < lines.length; index += 1) {
+      if (!SENDER_HEADER.test(lines[index].trim())) continue;
+      const sender = senderFromHeaderBlock(lines.slice(index), true);
+      if (sender) senders.add(sender);
+    }
+    return senders.size === 1 ? [...senders][0] : null;
+  }
+
+  const lines = text.slice(marker.lastIndex).split(/\r?\n/);
+  while (lines[0]?.trim() === "") lines.shift();
+
+  // Forwarded headers vary by mail client and locale; keep scanning only the
+  // contiguous header block so a From line in the forwarded body is ignored.
+  return senderFromHeaderBlock(lines, false);
 }
 
 export function extractSenderFromEmbeddedEmail(rawMime: string): string | null {

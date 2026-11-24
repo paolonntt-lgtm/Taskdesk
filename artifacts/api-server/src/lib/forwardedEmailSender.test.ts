@@ -38,6 +38,28 @@ describe("forwarded email sender extraction", () => {
     expect(extractForwardedSender("From: client@example.it\nThis is just body text.")).toBeNull();
   });
 
+  it("extracts an original sender from inline Italian headers without a forwarding separator", () => {
+    expect(extractForwardedSender([
+      "Ciao, ti inoltro la mail.",
+      "",
+      "Da: Cliente Demo cliente@example.test",
+      "Inviato: lunedì 23 novembre 2026 17:01",
+      "A: Mittente Esterno <inoltrante@example.test>",
+      "Oggetto: Re: Richiesta cliente",
+      "",
+      "Possiamo procedere con l'addebito?",
+    ].join("\n"))).toBe("cliente@example.test");
+  });
+
+  it("requires multiple forwarded headers before accepting an unmarked From line", () => {
+    expect(extractForwardedSender([
+      "From: client@example.it",
+      "Subject: A quoted example",
+      "",
+      "This is just body text.",
+    ].join("\n"))).toBeNull();
+  });
+
   it.each([
     ["Gmail", "forwarded-email-gmail.txt", "riley@example.com"],
     ["Outlook", "forwarded-email-outlook.txt", "jordan@example.net"],
