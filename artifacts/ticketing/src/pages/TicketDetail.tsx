@@ -37,6 +37,7 @@ import { RichCommentEditor, type PendingAttachment, type RichCommentEditorHandle
 import { MarkdownContent } from '../components/MarkdownContent';
 import { UserLink } from '../components/UserLink';
 import ChecklistSection from '../components/ChecklistSection';
+import ClientEmailAssociationDialog from '../components/ClientEmailAssociationDialog';
 import PermissionGateButton from '../components/PermissionGateButton';
 import { trackEvent } from '../lib/analytics';
 
@@ -180,6 +181,7 @@ export default function TicketDetail() {
   const [ticketUpdateError, setTicketUpdateError] = useState<string | null>(null);
   const [manualClientId, setManualClientId] = useState('');
   const [clientAssociationError, setClientAssociationError] = useState<string | null>(null);
+  const [clientAssociationDialogOpen, setClientAssociationDialogOpen] = useState(false);
   const [sendToCustomer, setSendToCustomer] = useState(false);
   const [emailReplyOpen, setEmailReplyOpen] = useState(false);
   const [emailReplyBody, setEmailReplyBody] = useState('');
@@ -293,23 +295,49 @@ export default function TicketDetail() {
   const addComment = useAddTicketComment();
   const saveAttachment = useSaveTicketAttachment();
 
-  const handleClientAssociation = async () => {
+  const handleClientAssociation = async (saveSenderEmail = false) => {
     const clientId = Number(manualClientId);
     if (!Number.isInteger(clientId) || clientId <= 0) return;
     setClientAssociationError(null);
     try {
-      await updateTicket.mutateAsync({ id: ticketId, data: { clientId } as any });
+      const senderEmail = (ticket as any)?.clientAssociationEmail as string | null | undefined;
+      await updateTicket.mutateAsync({
+        id: ticketId,
+        data: {
+          clientId,
+          ...(saveSenderEmail && senderEmail ? { addSenderEmailToClient: true } : {}),
+        } as any,
+      });
       setManualClientId('');
+      setClientAssociationDialogOpen(false);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: getGetTicketQueryKey(ticketId) }),
         queryClient.invalidateQueries({ queryKey: getListTicketsQueryKey() }),
       ]);
-    } catch {
-      setClientAssociationError(lang === 'it'
-        ? 'Non è stato possibile associare il cliente. Riprova.'
-        : 'The client could not be assigned. Please try again.');
+    } catch (error) {
+      const responseData = (error as { data?: unknown })?.data;
+      const details = responseData && typeof responseData === 'object'
+        ? responseData as { code?: string; clientName?: string }
+        : {};
+      const errorMessage = details.code === 'SENDER_EMAIL_ALREADY_ASSOCIATED' && details.clientName
+        ? t.ticketDetail.clientEmailAssociationConflictWithClient(details.clientName)
+        : details.code === 'FORWARDED_SENDER_UNAVAILABLE'
+          ? t.ticketDetail.clientEmailAssociationForwardedSenderUnavailable
+          : details.code === 'INBOUND_SENDER_UNAVAILABLE'
+            ? t.ticketDetail.clientEmailAssociationSenderUnavailable
+            : details.code === 'TICKET_ALREADY_HAS_CLIENT'
+              ? t.ticketDetail.clientEmailAssociationTicketAlreadyLinked
+              : details.code === 'CLIENT_NOT_FOUND'
+                ? t.ticketDetail.clientEmailAssociationClientUnavailable
+                : t.ticketDetail.clientAssociationUpdateError;
+      setClientAssociationError(errorMessage);
     }
   };
+  const selectedAssociationClient = (associationClients as any[]).find(
+    (client) => String(client.id) === manualClientId,
+  );
+  const clientAssociationEmail =
+    (ticket as any)?.clientAssociationEmail as string | null | undefined;
 
   const hasGroupPerm = (perm: string) =>
     ((currentUser as any)?.groupPermissions as string[] | undefined ?? []).includes(perm);
@@ -1306,10 +1334,13 @@ export default function TicketDetail() {
                     variant="contained"
                     size="small"
                     disabled={!manualClientId || updateTicket.isPending}
-                    onClick={() => void handleClientAssociation()}
+                    onClick={() => {
+                      setClientAssociationError(null);
+                      setClientAssociationDialogOpen(true);
+                    }}
                     sx={{ alignSelf: 'flex-start' }}
                   >
-                    {updateTicket.isPending ? t.ticketDetail.sending : t.ticketDetail.clientAssociationSave}
+                    {t.ticketDetail.clientAssociationReview}
                   </Button>
                 </Box>
               )}
@@ -2493,6 +2524,26 @@ export default function TicketDetail() {
           </Box>
         </DialogActions>
       </Dialog>
+
+      <ClientEmailAssociationDialog
+        open={clientAssociationDialogOpen}
+        busy={updateTicket.isPending}
+        title={t.ticketDetail.clientAssociationConfirmTitle}
+        prompt={clientAssociationEmail
+          ? t.ticketDetail.clientAssociationConfirmPrompt
+              .replace('{email}', clientAssociationEmail)
+              .replace('{client}', selectedAssociationClient?.name ?? '')
+          : t.ticketDetail.clientAssociationEmailUnavailable
+              .replace('{client}', selectedAssociationClient?.name ?? '')}
+        cancelLabel={t.ticketDetail.clientEmailAssociationCancel}
+        linkOnlyLabel={t.ticketDetail.clientEmailAssociationLinkOnly}
+        addAndLinkLabel={t.ticketDetail.clientEmailAssociationAddAndLink}
+        allowAddSender={Boolean(clientAssociationEmail)}
+        error={clientAssociationError}
+        onClose={() => setClientAssociationDialogOpen(false)}
+        onLinkOnly={() => void handleClientAssociation(false)}
+        onAddAndLink={() => void handleClientAssociation(true)}
+      />
 
       <Dialog open={visibilityDialog} onClose={() => !visibilitySaving && setVisibilityDialog(false)} maxWidth="xs" fullWidth>
         <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>

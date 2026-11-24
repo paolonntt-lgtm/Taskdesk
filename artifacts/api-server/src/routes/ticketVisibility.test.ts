@@ -676,14 +676,26 @@ describe("manual ticket visibility", () => {
 
     const inboundAssociationTicketId = await createTicket("Inbound collaborator association");
     await db.update(ticketsTable)
-      .set({ emailMessageId: `<inbound-association-${runId}@example.test>` })
+      .set({
+        emailMessageId: `<inbound-association-${runId}@example.test>`,
+        resource: `forwarder-${runId}@forwarding.example`,
+        emailOriginalSender: `customer-${runId}@example.test`,
+        emailClientAssociationForwarded: true,
+      })
       .where(eq(ticketsTable.id, inboundAssociationTicketId));
+    const inboundDetailResponse = await request(
+      `/api/tickets/${inboundAssociationTicketId}`,
+      userSessionId,
+    );
+    expect(inboundDetailResponse.status).toBe(200);
+    expect(inboundDetailResponse.body.clientAssociationEmail)
+      .toBe(`customer-${runId}@example.test`);
     const inboundAssociationResponse = await request(
       `/api/tickets/${inboundAssociationTicketId}`,
       userSessionId,
       {
         method: "PATCH",
-        body: JSON.stringify({ clientId: client.id }),
+        body: JSON.stringify({ clientId: client.id, addSenderEmailToClient: true }),
       },
     );
     expect(inboundAssociationResponse.status, JSON.stringify(inboundAssociationResponse.body)).toBe(200);
@@ -695,6 +707,12 @@ describe("manual ticket visibility", () => {
       clientId: client.id,
       title: `${client.name} — Inbound collaborator association ${runId}`,
     });
+    const [savedClientEmail] = await db.select({ email: clientsTable.email })
+      .from(clientsTable).where(eq(clientsTable.id, client.id));
+    expect(savedClientEmail?.email).toBe(
+      `saved-${runId}@example.test; customer-${runId}@example.test`,
+    );
+    expect(savedClientEmail?.email).not.toContain(`forwarder-${runId}@forwarding.example`);
 
     const replaceResponse = await request(`/api/tickets/${associationTicketId}`, userSessionId, {
       method: "PATCH",
@@ -739,10 +757,12 @@ describe("manual ticket visibility", () => {
       method: "PATCH",
       body: JSON.stringify({ clientId: client.id, addSenderEmailToClient: true }),
     });
-    expect(emailProfileUpdateResponse.status).toBe(403);
+    expect(emailProfileUpdateResponse.status).toBe(400);
     const [unchangedClient] = await db.select({ email: clientsTable.email })
       .from(clientsTable).where(eq(clientsTable.id, client.id));
-    expect(unchangedClient?.email).toBe(`saved-${runId}@example.test`);
+    expect(unchangedClient?.email).toBe(
+      `saved-${runId}@example.test; customer-${runId}@example.test`,
+    );
 
     const privateTicketId = await createTicket("Private association", "admins");
     const privateResponse = await request(`/api/tickets/${privateTicketId}`, userSessionId, {

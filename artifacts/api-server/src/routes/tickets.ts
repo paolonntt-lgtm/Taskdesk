@@ -132,7 +132,7 @@ class SenderEmailClientConflictError extends Error {
 }
 
 class TicketClientAssociationError extends Error {
-  constructor(readonly statusCode: number, message: string) {
+  constructor(readonly statusCode: number, readonly code: string, message: string) {
     super(message);
     this.name = "TicketClientAssociationError";
   }
@@ -1688,6 +1688,20 @@ router.get("/tickets/:id", requireAuth, async (req, res): Promise<void> => {
     ticketClient,
     resolutionAuthor?.name ?? null,
   );
+  const hasInboundEmailMetadata = ticket.inboundChannelId != null ||
+    ticket.emailMessageId != null ||
+    ticket.emailConversationId != null;
+  if (clientsEnabled && !ticket.clientId && hasInboundEmailMetadata) {
+    const parsedOriginalSender = extractForwardedSender(ticket.description ?? "");
+    const originalSender = ticket.emailOriginalSender ?? parsedOriginalSender;
+    const isForwardedMessage = ticket.emailClientAssociationForwarded === true ||
+      parsedOriginalSender != null ||
+      (!!originalSender && normalizeSenderEmail(originalSender) !== normalizeSenderEmail(ticket.resource ?? ""));
+    const senderForAssociation = isForwardedMessage
+      ? originalSender ?? ""
+      : originalSender ?? ticket.resource ?? "";
+    (detail as any).clientAssociationEmail = normalizeSenderEmail(senderForAssociation) || null;
+  }
   if (currentUser.role === "admin" && clientsEnabled) {
     if (ticket.inboundChannelId || ticket.emailMessageId || ticket.emailConversationId) {
       if (typeof ticket.emailClientAssociationReason === "string") {
@@ -1906,11 +1920,13 @@ router.patch("/tickets/:id", requireAuth, async (req, res): Promise<void> => {
   } = parsed.data;
   const isClientAssociationUpdate =
     !isAdmin &&
-    Object.keys(parsed.data).length === 1 &&
-    parsed.data.clientId != null;
+    parsed.data.clientId != null &&
+    Object.keys(parsed.data).every((key) =>
+      key === "clientId" || (key === "addSenderEmailToClient" && addSenderEmailToClient),
+    );
 
-  if (addSenderEmailToClient && !isAdmin) {
-    res.status(403).json({ error: "Only admins can add sender addresses to client profiles" });
+  if (addSenderEmailToClient && !isAdmin && !isClientAssociationUpdate) {
+    res.status(403).json({ error: "Sender address can only be saved with an unassociated ticket" });
     return;
   }
 
@@ -1999,9 +2015,9 @@ router.patch("/tickets/:id", requireAuth, async (req, res): Promise<void> => {
     existing.emailConversationId != null;
   if (
     addSenderEmailToClient &&
-    (!existingHasInboundEmailMetadata || !normalizeSenderEmail(existing.resource ?? ""))
+    !existingHasInboundEmailMetadata
   ) {
-    res.status(400).json({ error: "This ticket does not have a valid inbound sender address" });
+    res.status(400).json({ error: "This ticket does not have inbound email metadata" });
     return;
   }
 
@@ -3060,15 +3076,23 @@ router.patch("/tickets/:id", requireAuth, async (req, res): Promise<void> => {
       }
 
       if (isClientAssociationUpdate && timerState.clientId != null) {
-        throw new TicketClientAssociationError(409, "Ticket already has a client");
+        throw new TicketClientAssociationError(
+          409,
+          "TICKET_ALREADY_HAS_CLIENT",
+          "Ticket already has a client",
+        );
       }
 
       if (addSenderEmailToClient) {
         const selectedClientId = parsed.data.clientId;
         const parsedOriginalSender = extractForwardedSender(timerState.description ?? "");
         const originalSender = timerState.emailOriginalSender ?? parsedOriginalSender;
+        const hasDifferentOriginalSender = !!originalSender &&
+          normalizeSenderEmail(originalSender) !== normalizeSenderEmail(timerState.resource ?? "");
         const isForwardedMessage =
-          timerState.emailClientAssociationForwarded === true || parsedOriginalSender != null;
+          timerState.emailClientAssociationForwarded === true ||
+          parsedOriginalSender != null ||
+          hasDifferentOriginalSender;
         const senderAddress = normalizeSenderEmail(
           isForwardedMessage
             ? originalSender ?? ""
@@ -3080,6 +3104,7 @@ router.patch("/tickets/:id", requireAuth, async (req, res): Promise<void> => {
         if (!hasInboundEmailMetadata || !senderAddress || selectedClientId == null) {
           throw new TicketClientAssociationError(
             400,
+            isForwardedMessage ? "FORWARDED_SENDER_UNAVAILABLE" : "INBOUND_SENDER_UNAVAILABLE",
             isForwardedMessage
               ? "The original sender could not be determined for this forwarded email"
               : "This ticket does not have a valid inbound sender address",
@@ -3094,7 +3119,11 @@ router.patch("/tickets/:id", requireAuth, async (req, res): Promise<void> => {
         }).from(clientsTable).where(eq(clientsTable.organizationId, orgId));
         const selectedClient = organizationClients.find((client) => client.id === selectedClientId);
         if (!selectedClient) {
-          throw new TicketClientAssociationError(404, "Client not found in organization");
+          throw new TicketClientAssociationError(
+            404,
+            "CLIENT_NOT_FOUND",
+            "Client not found in organization",
+          );
         }
 
         const profileContainsSender = (value: string | null, allowDomainPattern: boolean) =>
@@ -3476,6 +3505,7 @@ router.patch("/tickets/:id", requireAuth, async (req, res): Promise<void> => {
 
     if (error instanceof SenderEmailClientConflictError) {
       res.status(409).json({
+        code: "SENDER_EMAIL_ALREADY_ASSOCIATED",
         error: "Sender email is already associated with another client",
         clientName: error.conflictingClientName,
       });
@@ -3483,7 +3513,7 @@ router.patch("/tickets/:id", requireAuth, async (req, res): Promise<void> => {
     }
 
     if (error instanceof TicketClientAssociationError) {
-      res.status(error.statusCode).json({ error: error.message });
+      res.status(error.statusCode).json({ code: error.code, error: error.message });
       return;
     }
 

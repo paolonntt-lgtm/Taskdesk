@@ -333,6 +333,10 @@ describe("email ticket client suggestion confirmation", () => {
       body: JSON.stringify({ clientId, addSenderEmailToClient: true }),
     });
     expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: "SENDER_EMAIL_ALREADY_ASSOCIATED",
+      clientName: "Other Client",
+    });
 
     const [ticket] = await db.select({
       clientId: ticketsTable.clientId,
