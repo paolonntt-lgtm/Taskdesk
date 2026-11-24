@@ -272,6 +272,8 @@ export function MarkdownContent({
       .join('\n\n');
     const showSignatureLabel = lang === 'it' ? 'Mostra firma e footer' : 'Show signature and footer';
     const hideSignatureLabel = lang === 'it' ? 'Nascondi firma e footer' : 'Hide signature and footer';
+    const showQuotedEmailsLabel = lang === 'it' ? 'Mostra email precedenti' : 'Show previous emails';
+    const hideQuotedEmailsLabel = lang === 'it' ? 'Nascondi email precedenti' : 'Hide previous emails';
     const renderHiddenSignature = (text: string) => text ? (
       <HiddenEmailDetails showLabel={showSignatureLabel} hideLabel={hideSignatureLabel}>
         <Box
@@ -329,7 +331,7 @@ export function MarkdownContent({
           </Box>
         )}
 
-        {/* Keep the full email visible, but give its actual message the strongest emphasis. */}
+        {/* Keep the actual message prominent; signatures and older emails stay available below. */}
         {bodySections.message && (
           <Box
             sx={(theme) => ({
@@ -353,23 +355,13 @@ export function MarkdownContent({
 
         {renderHiddenSignature(signatureAndFooter)}
 
-        {bodySections.message && threadDetails.quotedEmails.length > 0 && (
-          <Divider
-            role="separator"
-            aria-orientation="horizontal"
-            sx={(theme) => ({
-              borderColor: alpha(theme.palette.primary.main, 0.4),
-              borderBottomWidth: 2,
-              mx: 0.5,
-            })}
-          />
-        )}
-
-        {threadDetails.quotedEmails.map((email, index) => {
-          const quoteSections = splitEmailBodySections(email.body);
-          return (
-            <Fragment key={`${index}-${email.header}`}>
-              {index > 0 && (
+        {threadDetails.quotedEmails.length > 0 && (
+          <HiddenEmailDetails
+            showLabel={showQuotedEmailsLabel}
+            hideLabel={hideQuotedEmailsLabel}
+          >
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+              {bodySections.message && (
                 <Divider
                   role="separator"
                   aria-orientation="horizontal"
@@ -380,47 +372,65 @@ export function MarkdownContent({
                   })}
                 />
               )}
-              <Box
-                sx={(theme) => ({
-                  borderLeft: '2px solid',
-                  borderColor: alpha(theme.palette.primary.main, 0.4),
-                  bgcolor: alpha(theme.palette.primary.main, 0.055),
-                  borderRadius: '0 6px 6px 0',
-                  px: 1.25,
-                  py: 0.875,
-                })}
-              >
-                <Box sx={{ ...emailBodySx, fontSize: '0.68rem', lineHeight: 1.35, color: 'text.secondary', mb: 0.65 }}>
-                  <ReactMarkdown components={mdComponents as any}>
-                    {preprocessContent(email.header)}
-                  </ReactMarkdown>
-                </Box>
-                {quoteSections.metadata && (
-                  <Box sx={{ fontSize: '0.68rem', lineHeight: 1.35, color: 'text.secondary', mb: 0.5 }}>
-                    <ReactMarkdown components={mdComponents as any}>
-                      {preprocessContent(quoteSections.metadata)}
-                    </ReactMarkdown>
-                  </Box>
-                )}
-                {quoteSections.message && (
-                  <Box sx={{ ...emailBodySx, fontSize: '0.92rem', lineHeight: 1.55, color: 'text.primary', fontWeight: 650 }}>
-                    <ReactMarkdown components={mdComponents as any}>
-                      {preprocessContent(quoteSections.message)}
-                    </ReactMarkdown>
-                  </Box>
-                )}
-                {quoteSections.signature && renderHiddenSignature(quoteSections.signature)}
-                {quoteSections.details && (
-                  <Box sx={{ ...emailBodySx, mt: 0.45, fontSize: '0.64rem', lineHeight: 1.3, color: 'text.secondary' }}>
-                    <ReactMarkdown components={mdComponents as any}>
-                      {preprocessContent(compactEmailDetailLinks(quoteSections.details))}
-                    </ReactMarkdown>
-                  </Box>
-                )}
-              </Box>
-            </Fragment>
-          );
-        })}
+              {threadDetails.quotedEmails.map((email, index) => {
+                const quoteSections = splitEmailBodySections(email.body);
+                return (
+                  <Fragment key={`${index}-${email.header}`}>
+                    {index > 0 && (
+                      <Divider
+                        role="separator"
+                        aria-orientation="horizontal"
+                        sx={(theme) => ({
+                          borderColor: alpha(theme.palette.primary.main, 0.4),
+                          borderBottomWidth: 2,
+                          mx: 0.5,
+                        })}
+                      />
+                    )}
+                    <Box
+                      sx={(theme) => ({
+                        borderLeft: '2px solid',
+                        borderColor: alpha(theme.palette.primary.main, 0.4),
+                        bgcolor: alpha(theme.palette.primary.main, 0.055),
+                        borderRadius: '0 6px 6px 0',
+                        px: 1.25,
+                        py: 0.875,
+                      })}
+                    >
+                      <Box sx={{ ...emailBodySx, fontSize: '0.68rem', lineHeight: 1.35, color: 'text.secondary', mb: 0.65 }}>
+                        <ReactMarkdown components={mdComponents as any}>
+                          {preprocessContent(email.header)}
+                        </ReactMarkdown>
+                      </Box>
+                      {quoteSections.metadata && (
+                        <Box sx={{ fontSize: '0.68rem', lineHeight: 1.35, color: 'text.secondary', mb: 0.5 }}>
+                          <ReactMarkdown components={mdComponents as any}>
+                            {preprocessContent(quoteSections.metadata)}
+                          </ReactMarkdown>
+                        </Box>
+                      )}
+                      {quoteSections.message && (
+                        <Box sx={{ ...emailBodySx, fontSize: '0.92rem', lineHeight: 1.55, color: 'text.primary', fontWeight: 650 }}>
+                          <ReactMarkdown components={mdComponents as any}>
+                            {preprocessContent(quoteSections.message)}
+                          </ReactMarkdown>
+                        </Box>
+                      )}
+                      {quoteSections.signature && renderHiddenSignature(quoteSections.signature)}
+                      {quoteSections.details && (
+                        <Box sx={{ ...emailBodySx, mt: 0.45, fontSize: '0.64rem', lineHeight: 1.3, color: 'text.secondary' }}>
+                          <ReactMarkdown components={mdComponents as any}>
+                            {preprocessContent(compactEmailDetailLinks(quoteSections.details))}
+                          </ReactMarkdown>
+                        </Box>
+                      )}
+                    </Box>
+                  </Fragment>
+                );
+              })}
+            </Box>
+          </HiddenEmailDetails>
+        )}
       </Box>
     );
   }

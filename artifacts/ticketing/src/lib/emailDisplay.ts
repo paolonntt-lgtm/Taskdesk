@@ -55,6 +55,60 @@ function isQuotedEmailHeader(line: string): boolean {
   return QUOTED_EMAIL_HEADER.test(normalizeQuotedEmailHeader(line));
 }
 
+const FORWARDED_HEADER_FIELDS = new Set([
+  "a",
+  "bcc",
+  "cc",
+  "da",
+  "data",
+  "date",
+  "from",
+  "inviato",
+  "mittente",
+  "oggetto",
+  "reply-to",
+  "rispondi-a",
+  "sent",
+  "subject",
+  "to",
+]);
+
+const FORWARDED_MESSAGE_MARKER =
+  /^\s*(?:-{2,}\s*(?:forwarded message|original message|messaggio inoltrato|messaggio originale)\s*-{2,}|begin forwarded message:?|inizio messaggio inoltrato:)\s*$/i;
+
+function extractForwardedHeaderBlock(lines: string[]): { metadata: string; body: string[] } | null {
+  for (let markerIndex = 0; markerIndex < lines.length; markerIndex += 1) {
+    if (!FORWARDED_MESSAGE_MARKER.test(lines[markerIndex])) continue;
+
+    let headerStart = markerIndex + 1;
+    while (headerStart < lines.length && !lines[headerStart].trim()) headerStart += 1;
+
+    let cursor = headerStart;
+    const fields: string[] = [];
+    while (cursor < lines.length && lines[cursor].trim()) {
+      const normalizedLine = lines[cursor].trim().replace(/^[*_`]+|[*_`]+$/g, "");
+      const match = /^([\p{L}\w-]+)\s*:/u.exec(normalizedLine);
+      const field = match?.[1].toLocaleLowerCase();
+      if (!field || !FORWARDED_HEADER_FIELDS.has(field)) break;
+      fields.push(field);
+      cursor += 1;
+    }
+
+    const hasSender = fields.some((field) => ["from", "da", "mittente"].includes(field));
+    if (!hasSender || fields.length < 2) continue;
+
+    while (cursor < lines.length && !lines[cursor].trim()) cursor += 1;
+    const preface = lines.slice(0, markerIndex).join("\n").trimEnd();
+    const originalMessage = lines.slice(cursor).join("\n").trimStart();
+    const body = [preface, originalMessage].filter(Boolean).join("\n\n").split("\n");
+    return {
+      metadata: lines.slice(markerIndex, cursor).join("\n").trim(),
+      body,
+    };
+  }
+  return null;
+}
+
 export function splitEmailThreadDetails(details: string): EmailThreadDetails {
   const signatureLines: string[] = [];
   const quotedEmails: QuotedEmail[] = [];
@@ -108,6 +162,12 @@ export function splitEmailBodySections(text: string): EmailBodySections {
       metadata = possibleHeader.join("\n").trim();
       bodyLines = lines.slice(firstBlank + 1);
     }
+  }
+
+  const forwardedHeader = extractForwardedHeaderBlock(bodyLines);
+  if (forwardedHeader) {
+    metadata = [metadata, forwardedHeader.metadata].filter(Boolean).join("\n\n");
+    bodyLines = forwardedHeader.body;
   }
 
   // Some mail clients put the closing phrase on the same line as the message

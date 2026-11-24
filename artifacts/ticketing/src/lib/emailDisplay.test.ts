@@ -231,6 +231,36 @@ describe("compactEmailDetailLinks", () => {
     expect(english.signature).toBe("Sent from my phone");
   });
 
+  it("extracts forwarded headers after an introductory note and separates the client message from its signature", () => {
+    const body = [
+      "Ti inoltro la richiesta per verifica.",
+      "",
+      "---------- Messaggio inoltrato ---------",
+      "Mittente: cliente@example.test",
+      "Data: lunedì 23 novembre 2026",
+      "Oggetto: Richiesta di informazioni",
+      "A: studio@example.test",
+      "",
+      "Buongiorno,",
+      "vorrei informazioni sulla pratica.",
+      "",
+      "Cordiali saluti,",
+      "Mario Rossi",
+      "Consulente",
+      "Cell +39 333 123 4567",
+    ].join("\n");
+
+    const sections = splitEmailBodySections(body);
+
+    expect(sections.metadata).toContain("Messaggio inoltrato");
+    expect(sections.metadata).toContain("Mittente: cliente@example.test");
+    expect(sections.message).toBe(
+      "Ti inoltro la richiesta per verifica.\n\nBuongiorno,\nvorrei informazioni sulla pratica.",
+    );
+    expect(sections.signature).toContain("Mario Rossi");
+    expect(sections.signature).toContain("Cell +39 333 123 4567");
+  });
+
   it("does not hide a message merely because it follows a polite sign-off", () => {
     const sections = splitEmailBodySections([
       "Regards,",
