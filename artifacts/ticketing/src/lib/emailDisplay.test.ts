@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   compactEmailDetailLinks,
+  formatEmailMessage,
+  parseEmailHeaderDetails,
   splitEmailBodySections,
   splitEmailThreadDetails,
 } from "./emailDisplay";
@@ -284,6 +286,36 @@ describe("compactEmailDetailLinks", () => {
     expect(sections.message).not.toContain("proprietary information");
     expect(sections.signature).toContain("informazioni riservate");
     expect(sections.signature).toContain("proprietary information");
+  });
+
+  it("formats inline bullet points as a list and separates follow-up instructions", () => {
+    const formatted = formatEmailMessage(
+      "Occorre allegare: • documento d'identità valido; • codice fiscale; • contratto; In caso di voltura per decesso, allegare il certificato.",
+    );
+
+    expect(formatted).toBe([
+      "Occorre allegare:",
+      "",
+      "- documento d'identità valido",
+      "- codice fiscale",
+      "- contratto",
+      "",
+      "In caso di voltura per decesso, allegare il certificato.",
+    ].join("\n"));
+  });
+
+  it("parses forwarded email headers into real sender, recipient, date, and subject fields", () => {
+    const headers = parseEmailHeaderDetails([
+      "---------- Forwarded message -------- Da: Servizio Clienti ACA <service@example.test> Date: mar 17 nov 2020 alle ore 08:39 Subject: voltura",
+      "To: paolo@example.test",
+    ].join("\n"));
+
+    expect(headers).toEqual({
+      from: "Servizio Clienti ACA <service@example.test>",
+      to: "paolo@example.test",
+      date: "mar 17 nov 2020 alle ore 08:39",
+      subject: "voltura",
+    });
   });
 
   it("does not hide a message merely because it follows a polite sign-off", () => {

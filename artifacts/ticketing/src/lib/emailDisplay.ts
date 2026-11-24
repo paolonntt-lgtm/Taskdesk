@@ -15,6 +15,13 @@ export interface EmailThreadDetails {
   quotedEmails: QuotedEmail[];
 }
 
+export interface EmailHeaderDetails {
+  from: string;
+  to: string;
+  date: string;
+  subject: string;
+}
+
 const QUOTED_EMAIL_HEADER =
   /^(?:da|from):\s*.+|il .+ ha scritto:\s*|on .+ wrote:\s*|--+\s*(?:messaggio originale|original message)\s*--+$/i;
 
@@ -235,6 +242,78 @@ export function splitEmailBodySections(text: string): EmailBodySections {
     signature,
     details: quotedDetails,
   };
+}
+
+export function parseEmailHeaderDetails(text: string): EmailHeaderDetails {
+  const details: EmailHeaderDetails = { from: "", to: "", date: "", subject: "" };
+  const labelPattern = /(?:^|[\s,;|])((?:from|da|mittente|to|a|date|data|sent|inviato|subject|oggetto))\s*:\s*/giu;
+  const matches = [...text.matchAll(labelPattern)];
+  const keys: Record<string, keyof EmailHeaderDetails> = {
+    from: "from",
+    da: "from",
+    mittente: "from",
+    to: "to",
+    a: "to",
+    date: "date",
+    data: "date",
+    sent: "date",
+    inviato: "date",
+    subject: "subject",
+    oggetto: "subject",
+  };
+
+  matches.forEach((match, index) => {
+    const key = keys[match[1].toLocaleLowerCase()];
+    if (!key || details[key]) return;
+    const start = (match.index ?? 0) + match[0].length;
+    const nextStart = matches[index + 1]?.index ?? text.length;
+    details[key] = text
+      .slice(start, nextStart)
+      .replace(/^[\s*_`]+|[\s*_`]+$/g, "")
+      .trim();
+  });
+
+  return details;
+}
+
+export function formatEmailMessage(text: string): string {
+  const formattedLines: string[] = [];
+  for (const line of text.replace(/\r\n?/g, "\n").replace(/\u00a0/g, " ").split("\n")) {
+    const bulletMarkers = [...line.matchAll(/•\s*/gu)];
+    if (bulletMarkers.length === 0) {
+      const trimmedLine = line.trim();
+      if (/^(?:n\.?\s*b\.?|nota:|in caso di|si precisa che)\b/i.test(trimmedLine) && formattedLines.at(-1)?.trim()) {
+        formattedLines.push("");
+      }
+      formattedLines.push(line.trimEnd());
+      continue;
+    }
+
+    const firstMarker = bulletMarkers[0];
+    const prefix = line.slice(0, firstMarker.index).trim().replace(/[;,]+$/, "");
+    if (prefix) formattedLines.push(prefix, "");
+
+    const postscript: string[] = [];
+    bulletMarkers.forEach((marker, index) => {
+      const start = (marker.index ?? 0) + marker[0].length;
+      const end = bulletMarkers[index + 1]?.index ?? line.length;
+      let item = line.slice(start, end).trim().replace(/^[;,\s]+|[;,\s]+$/g, "");
+      if (!item) return;
+
+      if (index === bulletMarkers.length - 1) {
+        const contextStart = item.search(/;\s*(?=(?:in caso di|n\.?\s*b\.?|nota\b|qualora|si precisa|si informa)\b)/i);
+        if (contextStart >= 0) {
+          postscript.push(item.slice(contextStart).replace(/^;\s*/, "").trim());
+          item = item.slice(0, contextStart).trim();
+        }
+      }
+      if (item) formattedLines.push(`- ${item}`);
+    });
+
+    if (postscript.length > 0) formattedLines.push("", ...postscript);
+  }
+
+  return formattedLines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 export function compactEmailDetailLinks(text: string): string {
