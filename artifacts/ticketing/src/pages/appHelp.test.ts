@@ -28,6 +28,9 @@ describe('general help translations', () => {
         expect(help[group].length, `${lang}.${group}`).toBeGreaterThan(0);
         expect(help[group].every((item) => item.trim().length > 0)).toBe(true);
       }
+      expect(help.ticketsItems.join(' ').toLowerCase()).toMatch(/forwarded emails|email inoltrate/);
+      expect(help.ticketsItems.join(' ').toLowerCase()).toMatch(/original sender|mittente originale/);
+      expect(help.ticketsItems.join(' ').toLowerCase()).toMatch(/(?:client|customer) profile|anagrafica cliente/);
     }
   });
 });
