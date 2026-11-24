@@ -141,6 +141,7 @@ export default function Clients() {
   const isGym = (user as any)?.profession === 'palestre';
   const importHeaderlessFields = getHeaderlessFields(isGym);
   const userGroupPermissions: string[] = ((user as any)?.groupPermissions as string[] | undefined) ?? [];
+  const canEditFixedNotes = isAdmin || userGroupPermissions.includes('edit_fixed_notes');
   const canViewWorkedHours = isAdmin || userGroupPermissions.includes('view_worked_hours');
 
   const [search, setSearch] = useState('');
@@ -283,7 +284,7 @@ export default function Clients() {
         address: (form as any).address?.trim() || null,
         pec: (form as any).pec?.trim() || null,
         contactPerson: (form as any).contactPerson?.trim() || null,
-        notes: form.notes?.trim() || null,
+        ...(!editingClient || canEditFixedNotes ? { notes: form.notes?.trim() || null } : {}),
       };
       if (editingClient) {
         await updateClient.mutateAsync({ id: editingClient.id, data: payload });
@@ -766,11 +767,13 @@ export default function Clients() {
                       <Edit fontSize="small" />
                     </IconButton>
                   </Tooltip>
-                  <Tooltip title={tc.deleteClient}>
-                    <IconButton size="small" color="error" onClick={() => setConfirmDeleteId(client.id)}>
-                      <Delete fontSize="small" />
-                    </IconButton>
-                  </Tooltip>
+                  {isAdmin && (
+                    <Tooltip title={tc.deleteClient}>
+                      <IconButton size="small" color="error" onClick={() => setConfirmDeleteId(client.id)}>
+                        <Delete fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  )}
                 </TableCell>
               </TableRow>
             ))}
@@ -890,7 +893,7 @@ export default function Clients() {
               value={form.phone ?? ''}
               onChange={e => setForm(f => ({ ...f, phone: e.target.value || null }))}
             />
-            {!isGym && <TextField
+            {!isGym && (!editingClient || canEditFixedNotes) && <TextField
               label={tc.notes}
               fullWidth
               multiline

@@ -322,6 +322,7 @@ export default function ClientDetail() {
   const isAdmin = user?.role === 'admin';
   const isGym = (user as any)?.profession === 'palestre';
   const userGroupPerms: string[] = ((user as any)?.groupPermissions as string[] | undefined) ?? [];
+  const canEditFixedNotes = isAdmin || userGroupPerms.includes('edit_fixed_notes');
   const canViewWorkedHours = isAdmin || userGroupPerms.includes('view_worked_hours');
   const canManageSections = isAdmin || userGroupPerms.includes('manage_client_sections');
   const canEditSectionContent = isAdmin || userGroupPerms.includes('edit_client_section_content');
@@ -683,7 +684,7 @@ export default function ClientDetail() {
         address: form.address?.trim() || null,
         pec: form.pec?.trim() || null,
         contactPerson: form.contactPerson?.trim() || null,
-        notes: form.notes?.trim() || null,
+        ...(canEditFixedNotes ? { notes: form.notes?.trim() || null } : {}),
       };
       await updateClient.mutateAsync({ id: clientId, data: payload });
       qc.invalidateQueries({ queryKey: getListClientsQueryKey() });
@@ -1117,27 +1118,27 @@ export default function ClientDetail() {
           <Typography component="span" sx={{ color: 'rgba(255,255,255,0.85)', fontSize: 13 }}>{client.name}</Typography>
 
           <Box display="flex" flexShrink={0} gap={1} flexWrap="wrap" ml="auto">
-            {!editMode && (isAdmin || canManageSections) && (
+            {!editMode && (
               <>
-                {isAdmin && (
-                  <Button
-                    variant="outlined"
-                    startIcon={<Edit />}
-                    size="small"
-                    onClick={openEditDialog}
-                    sx={{ color: '#fff', borderColor: 'rgba(255,255,255,0.4)', '&:hover': { borderColor: '#fff', bgcolor: 'rgba(255,255,255,0.1)' } }}
-                  >
-                    {tc.editClient}
-                  </Button>
-                )}
                 <Button
                   variant="outlined"
+                  startIcon={<Edit />}
                   size="small"
-                  onClick={handleEnterEditMode}
+                  onClick={openEditDialog}
                   sx={{ color: '#fff', borderColor: 'rgba(255,255,255,0.4)', '&:hover': { borderColor: '#fff', bgcolor: 'rgba(255,255,255,0.1)' } }}
                 >
-                  {tc.editLayout}
+                  {tc.editClient}
                 </Button>
+                {(isAdmin || canManageSections) && (
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    onClick={handleEnterEditMode}
+                    sx={{ color: '#fff', borderColor: 'rgba(255,255,255,0.4)', '&:hover': { borderColor: '#fff', bgcolor: 'rgba(255,255,255,0.1)' } }}
+                  >
+                    {tc.editLayout}
+                  </Button>
+                )}
                 <PermissionGateButton
                   permission="manage_client_sections"
                   sectionLabel={tc.editLayout}
@@ -1518,7 +1519,7 @@ export default function ClientDetail() {
               value={form.phone ?? ''}
               onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value || null }))}
             />
-            {!isGym && <TextField
+            {!isGym && canEditFixedNotes && <TextField
               label={tc.notes}
               fullWidth
               multiline

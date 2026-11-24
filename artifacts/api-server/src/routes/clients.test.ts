@@ -222,6 +222,60 @@ describe("client import route", () => {
     expect(createdClients).toHaveLength(0);
   });
 
+  it("allows collaborators to edit client profile fields while protecting fixed notes", async () => {
+    const [client] = await db.insert(clientsTable).values({
+      organizationId,
+      name: `Profile update target ${runId}`,
+      slug: `profile-update-${runId}`,
+      email: `before-${runId}@example.test`,
+      notes: "Admin-only fixed note",
+    }).returning({ id: clientsTable.id });
+
+    const profileUpdate = await request(`/api/clients/${client.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        name: `Updated profile ${runId}`,
+        email: `after-${runId}@example.test`,
+        phone: "+390123456789",
+      }),
+    }, collaboratorSessionId);
+
+    expect(profileUpdate.status).toBe(200);
+    expect(profileUpdate.body).toMatchObject({
+      name: `Updated profile ${runId}`,
+      email: `after-${runId}@example.test`,
+      phone: "+390123456789",
+      notes: "Admin-only fixed note",
+    });
+
+    const fixedNotesUpdate = await request(`/api/clients/${client.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ notes: "Unauthorized note change" }),
+    }, collaboratorSessionId);
+
+    expect(fixedNotesUpdate.status).toBe(403);
+
+    const mixedUpdate = await request(`/api/clients/${client.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        name: `Should remain ${runId}`,
+        notes: "Unauthorized note change",
+      }),
+    }, collaboratorSessionId);
+
+    expect(mixedUpdate.status).toBe(403);
+    const [savedClient] = await db.select({
+      name: clientsTable.name,
+      email: clientsTable.email,
+      notes: clientsTable.notes,
+    }).from(clientsTable).where(eq(clientsTable.id, client.id));
+    expect(savedClient).toEqual({
+      name: `Updated profile ${runId}`,
+      email: `after-${runId}@example.test`,
+      notes: "Admin-only fixed note",
+    });
+  });
+
   it("measures a 1,000-client list response and server-side search", async () => {
     await db.delete(clientsTable).where(eq(clientsTable.organizationId, organizationId));
     await db.insert(clientsTable).values(Array.from({ length: 1_000 }, (_, index) => ({

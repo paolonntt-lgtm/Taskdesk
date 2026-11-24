@@ -1021,18 +1021,16 @@ router.patch("/clients/:id", requireClientFeature, async (req, res): Promise<voi
     return;
   }
 
-  const keys = Object.keys(parsed.data);
-  const isNotesOnlyUpdate = keys.length === 1 && (keys[0] === "notes" || keys[0] === "notes2");
+  const updatesFixedNotes =
+    Object.prototype.hasOwnProperty.call(parsed.data, "notes") ||
+    Object.prototype.hasOwnProperty.call(parsed.data, "notes2");
 
-  if (!isAdmin) {
-    if (isNotesOnlyUpdate) {
-      const canEditFixed = await hasGroupPermission(currentUser.id, orgId, "edit_fixed_notes", false, req);
-      if (!canEditFixed) {
-        res.status(403).json({ error: "Forbidden" });
-        return;
-      }
-    } else {
-      res.status(403).json({ error: "Admin required" });
+  // Client profile data is editable by all authenticated organization members.
+  // Fixed-note fields remain protected by their existing group permission.
+  if (!isAdmin && updatesFixedNotes) {
+    const canEditFixed = await hasGroupPermission(currentUser.id, orgId, "edit_fixed_notes", false, req);
+    if (!canEditFixed) {
+      res.status(403).json({ error: "Forbidden" });
       return;
     }
   }
