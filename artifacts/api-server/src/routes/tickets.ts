@@ -3260,7 +3260,7 @@ router.patch("/tickets/:id", requireAuth, async (req, res): Promise<void> => {
       let updatesToSave = updates
 ;
 
-      if (isAdmin && clientsEnabled && hasInboundEmailMetadata && "clientId" in updates && updates.clientId != null)
+      if (clientsEnabled && hasInboundEmailMetadata && "clientId" in updates && updates.clientId != null)
 {
 
         const [newClient] = await tx.select(

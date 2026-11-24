@@ -624,7 +624,7 @@ describe("manual ticket visibility", () => {
       organizationId,
       name: `Collaborator association client ${runId}`,
       email: `saved-${runId}@example.test`,
-    }).returning({ id: clientsTable.id });
+    }).returning({ id: clientsTable.id, name: clientsTable.name });
     createdClientIds.push(client.id);
     const associationTestTicketIds: number[] = [];
     const associationTestClientIds: number[] = [client.id];
@@ -672,6 +672,28 @@ describe("manual ticket visibility", () => {
       clientId: client.id,
       title: originalTitle,
       status: "open",
+    });
+
+    const inboundAssociationTicketId = await createTicket("Inbound collaborator association");
+    await db.update(ticketsTable)
+      .set({ emailMessageId: `<inbound-association-${runId}@example.test>` })
+      .where(eq(ticketsTable.id, inboundAssociationTicketId));
+    const inboundAssociationResponse = await request(
+      `/api/tickets/${inboundAssociationTicketId}`,
+      userSessionId,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ clientId: client.id }),
+      },
+    );
+    expect(inboundAssociationResponse.status, JSON.stringify(inboundAssociationResponse.body)).toBe(200);
+    const [inboundAssociatedTicket] = await db.select({
+      clientId: ticketsTable.clientId,
+      title: ticketsTable.title,
+    }).from(ticketsTable).where(eq(ticketsTable.id, inboundAssociationTicketId));
+    expect(inboundAssociatedTicket).toEqual({
+      clientId: client.id,
+      title: `${client.name} — Inbound collaborator association ${runId}`,
     });
 
     const replaceResponse = await request(`/api/tickets/${associationTicketId}`, userSessionId, {
