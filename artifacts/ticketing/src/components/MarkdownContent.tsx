@@ -272,6 +272,8 @@ export function MarkdownContent({
       .join('\n\n');
     const showSignatureLabel = lang === 'it' ? 'Mostra firma e footer' : 'Show signature and footer';
     const hideSignatureLabel = lang === 'it' ? 'Nascondi firma e footer' : 'Hide signature and footer';
+    const showMetadataLabel = lang === 'it' ? 'Mostra intestazioni email' : 'Show email headers';
+    const hideMetadataLabel = lang === 'it' ? 'Nascondi intestazioni email' : 'Hide email headers';
     const showQuotedEmailsLabel = lang === 'it' ? 'Mostra email precedenti' : 'Show previous emails';
     const hideQuotedEmailsLabel = lang === 'it' ? 'Nascondi email precedenti' : 'Hide previous emails';
     const renderHiddenSignature = (text: string) => text ? (
@@ -324,11 +326,13 @@ export function MarkdownContent({
         </Box>
 
         {bodySections.metadata && (
-          <Box sx={{ fontSize: '0.74rem', lineHeight: 1.45, color: 'text.secondary' }}>
-            <ReactMarkdown components={mdComponents as any}>
-              {preprocessContent(bodySections.metadata)}
-            </ReactMarkdown>
-          </Box>
+          <HiddenEmailDetails showLabel={showMetadataLabel} hideLabel={hideMetadataLabel}>
+            <Box sx={{ fontSize: '0.74rem', lineHeight: 1.45, color: 'text.secondary' }}>
+              <ReactMarkdown components={mdComponents as any}>
+                {preprocessContent(bodySections.metadata)}
+              </ReactMarkdown>
+            </Box>
+          </HiddenEmailDetails>
         )}
 
         {/* Keep the actual message prominent; signatures and older emails stay available below. */}
@@ -336,7 +340,7 @@ export function MarkdownContent({
           <Box
             sx={(theme) => ({
               ...(compactHeadings ? { ...emailBodySx, ...compactHeadingSx } : emailBodySx),
-              fontWeight: 700,
+              fontWeight: 400,
               bgcolor: alpha(theme.palette.primary.main, 0.085),
               borderLeft: '3px solid',
               borderColor: alpha(theme.palette.primary.main, 0.52),

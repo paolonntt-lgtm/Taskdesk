@@ -30,6 +30,9 @@ const SIGNATURE_ROLE_LINE_PATTERN =
 const MOBILE_SIGNATURE_PATTERN =
   /^\s*(?:sent from my (?:iphone|ipad|android|phone|mobile device)|inviato dal mio (?:iphone|ipad|android|telefono|dispositivo mobile))\s*[.!]?\s*$/i;
 
+const LEGAL_FOOTER_START_PATTERN =
+  /^(?:il testo e gli eventuali documenti|questo messaggio\b.*(?:confidenziale|riservat)|la presente e-?mail\b|the content of this e-?mail|this e-?mail\b.*confidential|this message\b.*confidential)/i;
+
 function looksLikeSignatureTail(text: string): boolean {
   const lines = text.split("\n").map((line) => line.trim()).filter(Boolean);
   if (lines.length === 0) return false;
@@ -55,42 +58,28 @@ function isQuotedEmailHeader(line: string): boolean {
   return QUOTED_EMAIL_HEADER.test(normalizeQuotedEmailHeader(line));
 }
 
-const FORWARDED_HEADER_FIELDS = new Set([
-  "a",
-  "bcc",
-  "cc",
-  "da",
-  "data",
-  "date",
-  "from",
-  "inviato",
-  "mittente",
-  "oggetto",
-  "reply-to",
-  "rispondi-a",
-  "sent",
-  "subject",
-  "to",
-]);
-
 const FORWARDED_MESSAGE_MARKER =
-  /^\s*(?:-{2,}\s*(?:forwarded message|original message|messaggio inoltrato|messaggio originale)\s*-{2,}|begin forwarded message:?|inizio messaggio inoltrato:)\s*$/i;
+  /^\s*(?:-{2,}\s*(?:forwarded message|original message|messaggio inoltrato|messaggio originale)\s*-{2,}|begin forwarded message:?|inizio messaggio inoltrato:)(?:\s+(.*))?\s*$/i;
+
+const FORWARDED_HEADER_FIELD_PATTERN =
+  /(?:^|[\s,;|])((?:from|da|mittente|date|data|sent|inviato|subject|oggetto|to|a|cc|bcc|reply-to|rispondi-a))\s*:/giu;
+
+function getForwardedHeaderFields(line: string): string[] {
+  return [...line.matchAll(FORWARDED_HEADER_FIELD_PATTERN)].map((match) => match[1].toLocaleLowerCase());
+}
 
 function extractForwardedHeaderBlock(lines: string[]): { metadata: string; body: string[] } | null {
   for (let markerIndex = 0; markerIndex < lines.length; markerIndex += 1) {
-    if (!FORWARDED_MESSAGE_MARKER.test(lines[markerIndex])) continue;
+    const markerMatch = FORWARDED_MESSAGE_MARKER.exec(lines[markerIndex]);
+    if (!markerMatch) continue;
 
-    let headerStart = markerIndex + 1;
-    while (headerStart < lines.length && !lines[headerStart].trim()) headerStart += 1;
-
-    let cursor = headerStart;
-    const fields: string[] = [];
+    const fields = getForwardedHeaderFields(markerMatch[1] ?? "");
+    let cursor = markerIndex + 1;
+    while (cursor < lines.length && !lines[cursor].trim()) cursor += 1;
     while (cursor < lines.length && lines[cursor].trim()) {
-      const normalizedLine = lines[cursor].trim().replace(/^[*_`]+|[*_`]+$/g, "");
-      const match = /^([\p{L}\w-]+)\s*:/u.exec(normalizedLine);
-      const field = match?.[1].toLocaleLowerCase();
-      if (!field || !FORWARDED_HEADER_FIELDS.has(field)) break;
-      fields.push(field);
+      const lineFields = getForwardedHeaderFields(lines[cursor].trim().replace(/^[*_`]+|[*_`]+$/g, ""));
+      if (lineFields.length === 0) break;
+      fields.push(...lineFields);
       cursor += 1;
     }
 
@@ -182,14 +171,22 @@ export function splitEmailBodySections(text: string): EmailBodySections {
 
   const quotedDetails = quotedLines.join("\n").trim();
 
-  // Hide only a clearly marked sign-off or a signature separator followed by
-  // recognizable contact/footer text. Ambiguous trailing text stays visible.
+  // Hide clearly marked sign-offs, legal notices, and signature tails while
+  // leaving ambiguous trailing text visible.
   let signatureStart = -1;
   let signOffMatch: RegExpMatchArray | null = null;
+  const legalFooterIndex = bodyLines.findIndex((line) =>
+    LEGAL_FOOTER_START_PATTERN.test(line.trim().replace(/^[>*_`\s]+/, "")),
+  );
+  if (legalFooterIndex >= 0) {
+    const previousLine = bodyLines[legalFooterIndex - 1] ?? "";
+    signatureStart = /^\s*--\s*$/.test(previousLine) ? legalFooterIndex - 1 : legalFooterIndex;
+  }
+
   const mobileSignatureIndex = bodyLines.findIndex(
     (line, index) => index >= Math.max(0, bodyLines.length - 3) && MOBILE_SIGNATURE_PATTERN.test(line),
   );
-  if (mobileSignatureIndex >= 0) signatureStart = mobileSignatureIndex;
+  if (signatureStart < 0 && mobileSignatureIndex >= 0) signatureStart = mobileSignatureIndex;
 
   for (let index = Math.max(0, bodyLines.length - 12); signatureStart < 0 && index < bodyLines.length; index += 1) {
     const match = bodyLines[index].match(SIGN_OFF_PATTERN);

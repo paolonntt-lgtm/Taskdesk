@@ -261,6 +261,31 @@ describe("compactEmailDetailLinks", () => {
     expect(sections.signature).toContain("Cell +39 333 123 4567");
   });
 
+  it("separates compact inline forwarded headers and hides a bilingual legal footer", () => {
+    const body = [
+      "---------- Forwarded message -------- Da: Servizio Clienti ACA <service@example.test> Date: mar 17 nov 2020 alle ore 08:39 Subject: voltura",
+      "To: paolo@example.test",
+      "",
+      "Gentile Utente, La invitiamo a formalizzare la richiesta come di seguito indicato.",
+      "N.B. se l'utenza è di tipo commerciale, il documento di riconoscimento deve essere allegato.",
+      "",
+      "*Il testo e gli eventuali documenti trasmessi contengono informazioni riservate appartenenti alla Società.*",
+      "La presente e-mail è confidenziale e tutelata legalmente.",
+      "The content of this e-mail and any attached documents contain proprietary information.",
+    ].join("\n");
+
+    const sections = splitEmailBodySections(body);
+
+    expect(sections.metadata).toContain("Servizio Clienti ACA");
+    expect(sections.metadata).toContain("To: paolo@example.test");
+    expect(sections.message).toContain("Gentile Utente");
+    expect(sections.message).toContain("N.B. se l'utenza");
+    expect(sections.message).not.toContain("informazioni riservate");
+    expect(sections.message).not.toContain("proprietary information");
+    expect(sections.signature).toContain("informazioni riservate");
+    expect(sections.signature).toContain("proprietary information");
+  });
+
   it("does not hide a message merely because it follows a polite sign-off", () => {
     const sections = splitEmailBodySections([
       "Regards,",
