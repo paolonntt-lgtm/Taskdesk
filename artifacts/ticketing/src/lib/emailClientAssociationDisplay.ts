@@ -10,6 +10,21 @@ export type EmailClientAssociationExplanationKey =
   | 'emailClientAssociationConflictOriginal'
   | 'emailClientAssociationReasonUnavailable';
 
+export function hasAssignedTicketClient(input: {
+  clientId?: number | null;
+  client?: { id?: number | null } | null;
+}): boolean {
+  return input.clientId != null || input.client?.id != null;
+}
+
+export function shouldShowInboundEmailClientSelector(input: {
+  hasInboundEmailMetadata: boolean;
+  clientId?: number | null;
+  client?: { id?: number | null } | null;
+}): boolean {
+  return input.hasInboundEmailMetadata && !hasAssignedTicketClient(input);
+}
+
 export function getEmailClientAssociationExplanationKey(input: {
   reason?: string | null;
   source?: string | null;

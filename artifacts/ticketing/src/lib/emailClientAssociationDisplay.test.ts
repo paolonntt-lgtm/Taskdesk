@@ -1,7 +1,40 @@
 import { describe, expect, it } from 'vitest';
-import { getEmailClientAssociationExplanationKey } from './emailClientAssociationDisplay';
+import {
+  getEmailClientAssociationExplanationKey,
+  hasAssignedTicketClient,
+  shouldShowInboundEmailClientSelector,
+} from './emailClientAssociationDisplay';
 
 describe('email client association explanation', () => {
+  it('hides the selector whenever an inbound ticket already has a client ID or object', () => {
+    expect(shouldShowInboundEmailClientSelector({
+      hasInboundEmailMetadata: true,
+      clientId: 42,
+      client: { id: 42 },
+    })).toBe(false);
+    expect(shouldShowInboundEmailClientSelector({
+      hasInboundEmailMetadata: true,
+      client: { id: 42 },
+    })).toBe(false);
+    expect(shouldShowInboundEmailClientSelector({
+      hasInboundEmailMetadata: true,
+      clientId: 42,
+    })).toBe(false);
+  });
+
+  it('keeps the selector only for unassigned inbound email tickets', () => {
+    expect(shouldShowInboundEmailClientSelector({
+      hasInboundEmailMetadata: true,
+      clientId: null,
+      client: null,
+    })).toBe(true);
+    expect(shouldShowInboundEmailClientSelector({
+      hasInboundEmailMetadata: false,
+      clientId: null,
+    })).toBe(false);
+    expect(hasAssignedTicketClient({ clientId: 0 })).toBe(true);
+  });
+
   it('distinguishes an external forwarding sender from the original sender', () => {
     expect(getEmailClientAssociationExplanationKey({
       reason: 'profile_contact',

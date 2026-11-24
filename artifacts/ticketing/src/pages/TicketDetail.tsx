@@ -41,7 +41,11 @@ import ClientEmailAssociationDialog from '../components/ClientEmailAssociationDi
 import PermissionGateButton from '../components/PermissionGateButton';
 import { trackEvent } from '../lib/analytics';
 
-import { getEmailClientAssociationExplanationKey } from '../lib/emailClientAssociationDisplay';
+import {
+  getEmailClientAssociationExplanationKey,
+  hasAssignedTicketClient,
+  shouldShowInboundEmailClientSelector,
+} from '../lib/emailClientAssociationDisplay';
 import { scopeWorkspaceQueryKey } from '../lib/workspaceQueryScope';
 import { formatTicketDeadlineLabel } from '../lib/ticketDeadline';
 import { saveTicketDeadline } from '../lib/ticketDeadlineMutation';
@@ -233,6 +237,10 @@ export default function TicketDetail() {
   const hasInboundEmailMetadata = Boolean(
     ticket?.inboundChannelId || (ticket as any)?.emailMessageId || (ticket as any)?.emailConversationId,
   );
+  const ticketHasClientAssociation = hasAssignedTicketClient({
+    clientId: (ticket as any)?.clientId,
+    client: (ticket as any)?.client,
+  });
   const { data: comments } = useListTicketComments(ticketId, { query: { enabled: !!ticketId, staleTime: 30_000, refetchInterval: 30_000, refetchIntervalInBackground: false } as any });
   const { data: activities } = useListTicketActivity(ticketId, { query: { enabled: !!ticketId, staleTime: 60_000, refetchInterval: 30_000, refetchIntervalInBackground: false } as any });
   const activeWorkspaceId =
@@ -296,6 +304,7 @@ export default function TicketDetail() {
   const saveAttachment = useSaveTicketAttachment();
 
   const handleClientAssociation = async (saveSenderEmail = false) => {
+    if (ticketHasClientAssociation) return;
     const clientId = Number(manualClientId);
     if (!Number.isInteger(clientId) || clientId <= 0) return;
     setClientAssociationError(null);
@@ -1301,13 +1310,21 @@ export default function TicketDetail() {
                 <Chip
                   size="small"
                   variant={selectedTicketClient ? 'filled' : 'outlined'}
-                  label={selectedTicketClient?.name ?? (lang === 'it' ? 'Non associato' : 'Not assigned')}
+                  label={selectedTicketClient?.name ?? (
+                    ticketHasClientAssociation
+                      ? t.ticketDetail.clientAlreadyAssociatedLabel
+                      : lang === 'it' ? 'Non associato' : 'Not assigned'
+                  )}
                 />
               </Box>
               {ticket.inboundChannelId && selectedTicketClient && (
                 <FormHelperText>{t.ticketDetail.clientEmailAssociationHint}</FormHelperText>
               )}
-              {hasInboundEmailMetadata && !selectedTicketClient && (
+              {shouldShowInboundEmailClientSelector({
+                hasInboundEmailMetadata,
+                clientId: (ticket as any).clientId,
+                client: (ticket as any).client,
+              }) && (
                 <Box sx={{ mt: 1, display: 'flex', flexDirection: 'column', gap: 1 }}>
                   <Typography variant="body2" color="text.secondary">
                     {t.ticketDetail.clientAssociationChooseHint}
