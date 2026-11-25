@@ -314,6 +314,8 @@ async function getOrCreateSystemUser(
 export interface EmailTicketInput {
   fromEmail: string;
   originalSenderEmail?: string;
+  originalRecipientEmails?: string[];
+  forwardedMessageDetected?: boolean;
   fromName: string;
   subject: string;
   bodyText: string;
@@ -342,7 +344,22 @@ export interface EmailTicketResult {
 }
 
 export async function createTicketFromEmail(input: EmailTicketInput): Promise<EmailTicketResult> {
-  const { fromEmail, originalSenderEmail, fromName, subject, bodyText, attachments, orgId: targetOrgId, messageId, conversationId, channelId, inboundChannelId, isPec } = input;
+  const {
+    fromEmail,
+    originalSenderEmail,
+    originalRecipientEmails = [],
+    forwardedMessageDetected = false,
+    fromName,
+    subject,
+    bodyText,
+    attachments,
+    orgId: targetOrgId,
+    messageId,
+    conversationId,
+    channelId,
+    inboundChannelId,
+    isPec,
+  } = input;
 
   const systemUser = await getOrCreateSystemUser(targetOrgId ?? null);
   if (!systemUser) throw new Error("No system user found or created for inbound ticket");
@@ -374,8 +391,11 @@ export async function createTicketFromEmail(input: EmailTicketInput): Promise<Em
   const hasDifferentOriginalSender = !!originalSenderEmail &&
     normalizeSenderEmail(originalSenderEmail) !== normalizeSenderEmail(fromEmail);
   const isForwardedBySubject = hasForwardSubjectPrefix(subject);
-  const isForwarded = hasDifferentOriginalSender || isForwardedBySubject;
+  const isForwarded = forwardedMessageDetected || hasDifferentOriginalSender || isForwardedBySubject;
   const originalSenderAvailable = !!normalizeSenderEmail(originalSenderEmail ?? "");
+  const isSelfForwarded = isForwarded &&
+    originalSenderAvailable &&
+    normalizeSenderEmail(originalSenderEmail ?? "") === normalizeSenderEmail(fromEmail);
   // Automatic matching uses only email/PEC contacts saved on the client
   // profile, including an explicit email wildcard.
   const outerSenderAssociation = await getInboundClientAssociation(orgId, fromEmail);
@@ -384,7 +404,14 @@ export async function createTicketFromEmail(input: EmailTicketInput): Promise<Em
     : outerSenderAssociation;
   let originalSenderAssociation: ReturnType<typeof resolveEmailClientAssociation> | undefined;
   let matchedOriginalSender = false;
-  if (isForwarded && originalSenderEmail && originalSenderAvailable) {
+  let matchedOriginalRecipient = false;
+  let emailOriginalRecipient: string | null = null;
+  if (isSelfForwarded) {
+    const recipientResult = await getInboundClientAssociationForRecipients(orgId, originalRecipientEmails);
+    clientAssociation = recipientResult.association;
+    emailOriginalRecipient = recipientResult.recipientEmail;
+    matchedOriginalRecipient = clientAssociation.clientId != null;
+  } else if (isForwarded && originalSenderEmail && originalSenderAvailable) {
     originalSenderAssociation = await getInboundClientAssociation(orgId, originalSenderEmail);
     clientAssociation = chooseForwardedEmailAssociation(outerSenderAssociation, originalSenderAssociation);
     matchedOriginalSender = clientAssociation.clientId != null &&
@@ -392,7 +419,9 @@ export async function createTicketFromEmail(input: EmailTicketInput): Promise<Em
   }
   const associationCriterion = clientAssociation.clientId == null
     ? "none"
-    : matchedOriginalSender
+    : matchedOriginalRecipient
+      ? "original_recipient"
+      : matchedOriginalSender
       ? "original_sender"
       : clientAssociation.matchType ?? "none";
   const associationReason = clientAssociation.clientAssociationIssue
@@ -401,12 +430,16 @@ export async function createTicketFromEmail(input: EmailTicketInput): Promise<Em
       ? "no_match"
       : associationCriterion;
   const associationSource = clientAssociation.clientId != null
-    ? matchedOriginalSender ? "original_sender" : "external_sender"
+    ? matchedOriginalRecipient
+      ? "original_recipient"
+      : matchedOriginalSender ? "original_sender" : "external_sender"
     : clientAssociation.clientAssociationIssue
-      ? originalSenderAssociation?.clientAssociationIssue === clientAssociation.clientAssociationIssue &&
-        !outerSenderAssociation.clientAssociationIssue
-        ? "original_sender"
-        : "external_sender"
+      ? isSelfForwarded
+        ? "original_recipient"
+        : originalSenderAssociation?.clientAssociationIssue === clientAssociation.clientAssociationIssue &&
+          !outerSenderAssociation.clientAssociationIssue
+          ? "original_sender"
+          : "external_sender"
       : null;
   const originalSenderStatus = !isForwarded
     ? "not_forwarded"
@@ -499,6 +532,7 @@ export async function createTicketFromEmail(input: EmailTicketInput): Promise<Em
       emailMessageId: messageId ?? null,
       emailConversationId: conversationId ?? null,
       emailOriginalSender: normalizeSenderEmail(originalSenderEmail ?? "") || null,
+      emailOriginalRecipient,
       inboundChannelId: inboundChannelId ?? null,
       clientId: clientAssociation.clientId,
       suggestedClientId: clientAssociation.suggestedClientId,
@@ -522,6 +556,9 @@ export async function createTicketFromEmail(input: EmailTicketInput): Promise<Em
       : {}),
     ...(originalSenderAssociation
       ? { originalSenderMatch: originalSenderAssociation.matchType ?? "none" }
+      : {}),
+    ...(isSelfForwarded
+      ? { originalRecipientMatch: clientAssociation.matchType ?? "none" }
       : {}),
   }, "Inbound email client association resolved");
 

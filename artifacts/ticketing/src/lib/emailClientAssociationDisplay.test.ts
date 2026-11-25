@@ -46,6 +46,11 @@ describe('email client association explanation', () => {
       source: 'original_sender',
       forwarded: true,
     })).toBe('emailClientAssociationOriginalSender');
+    expect(getEmailClientAssociationExplanationKey({
+      reason: 'original_recipient',
+      source: 'original_recipient',
+      forwarded: true,
+    })).toBe('emailClientAssociationOriginalRecipient');
   });
 
   it('explains each recorded match method without using sender addresses', () => {
@@ -72,6 +77,10 @@ describe('email client association explanation', () => {
       reason: 'conflict',
       source: 'original_sender',
     })).toBe('emailClientAssociationConflictOriginal');
+    expect(getEmailClientAssociationExplanationKey({
+      reason: 'conflict',
+      source: 'original_recipient',
+    })).toBe('emailClientAssociationConflictOriginalRecipient');
     expect(getEmailClientAssociationExplanationKey({
       hasCurrentConflict: true,
     })).toBe('emailClientAssociationConflictExternal');

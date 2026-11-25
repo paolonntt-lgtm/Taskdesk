@@ -171,6 +171,68 @@ describe("forwarded inbound ticket creation", () => {
     }), "Inbound email client association resolved");
   });
 
+  it("matches the original recipient when someone forwards an email they sent themselves", async () => {
+    await createTicketFromEmail({
+      ...baseInput,
+      originalSenderEmail: "forwarder@forwarding.example",
+      originalRecipientEmails: ["customer@acme.example"],
+      forwardedMessageDetected: true,
+    });
+
+    const ticket = mocks.inserts.find(({ table }) => table === mocks.tables.ticketsTable)?.values;
+    expect(ticket).toMatchObject({
+      resource: "forwarder@forwarding.example",
+      emailOriginalSender: "forwarder@forwarding.example",
+      emailOriginalRecipient: "customer@acme.example",
+      clientId: 22,
+      emailClientAssociationReason: "original_recipient",
+      emailClientAssociationSource: "original_recipient",
+      emailClientAssociationForwarded: true,
+    });
+    expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({
+      associationCriterion: "original_recipient",
+      externalSenderMatch: "profile_contact",
+      originalRecipientMatch: "profile_contact",
+      forwarded: true,
+    }), "Inbound email client association resolved");
+  });
+
+  it("leaves a self-forwarded message unassociated when its recipients point to different clients", async () => {
+    await createTicketFromEmail({
+      ...baseInput,
+      originalSenderEmail: "forwarder@forwarding.example",
+      originalRecipientEmails: ["customer@acme.example", "forwarder@forwarding.example"],
+      forwardedMessageDetected: true,
+    });
+
+    const ticket = mocks.inserts.find(({ table }) => table === mocks.tables.ticketsTable)?.values;
+    expect(ticket).toMatchObject({
+      resource: "forwarder@forwarding.example",
+      emailOriginalSender: "forwarder@forwarding.example",
+      emailOriginalRecipient: null,
+      clientId: null,
+      emailClientAssociationReason: "no_match",
+      emailClientAssociationSource: null,
+      emailClientAssociationForwarded: true,
+    });
+  });
+
+  it("retains a single unmatched original recipient for explicit manual linking", async () => {
+    await createTicketFromEmail({
+      ...baseInput,
+      originalSenderEmail: "forwarder@forwarding.example",
+      originalRecipientEmails: ["new-customer@example.test"],
+      forwardedMessageDetected: true,
+    });
+
+    const ticket = mocks.inserts.find(({ table }) => table === mocks.tables.ticketsTable)?.values;
+    expect(ticket).toMatchObject({
+      emailOriginalRecipient: "new-customer@example.test",
+      clientId: null,
+      emailClientAssociationForwarded: true,
+    });
+  });
+
   it("uses the original sender only as a client-association fallback, not as the reply address", async () => {
     mocks.clients = [mocks.clients[1]];
 

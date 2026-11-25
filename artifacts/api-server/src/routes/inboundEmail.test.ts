@@ -38,6 +38,8 @@ describe("inbound email webhook threading metadata", () => {
       subject: "Fwd: Support request",
       text: "FYI\n\n---------- Forwarded message ---------\nFrom: customer@acme.example\nSubject: Support request",
       originalSenderEmail: "customer@acme.example",
+      originalRecipientEmails: [],
+      forwardedMessageDetected: true,
     },
     {
       format: "inline Italian headers without a separator",
@@ -53,11 +55,33 @@ describe("inbound email webhook threading metadata", () => {
         "Possiamo procedere con l'addebito?",
       ].join("\n"),
       originalSenderEmail: "cliente@example.test",
+      originalRecipientEmails: ["inoltrante@example.test"],
+      forwardedMessageDetected: true,
+    },
+    {
+      format: "a self-forwarded invitation",
+      subject: "Invito al portale",
+      text: [
+        "Ti inoltro l'invito che avevo inviato.",
+        "",
+        "---------- Messaggio inoltrato ---------",
+        "Da: operatore@example.test",
+        "Inviato: martedì 24 novembre 2026 09:15",
+        "A: cliente@example.test",
+        "Oggetto: Invito al portale",
+        "",
+        "Puoi accedere da questo link.",
+      ].join("\n"),
+      originalSenderEmail: "operatore@example.test",
+      originalRecipientEmails: ["cliente@example.test"],
+      forwardedMessageDetected: true,
     },
   ])("passes the original sender from $format into ticket processing", async ({
     subject,
     text,
     originalSenderEmail,
+    originalRecipientEmails,
+    forwardedMessageDetected,
   }) => {
     const app = express();
     app.use(express.json());
@@ -88,6 +112,8 @@ describe("inbound email webhook threading metadata", () => {
     expect(mocks.processInboundEmail).toHaveBeenCalledWith(expect.objectContaining({
       fromEmail: "inoltrante@example.test",
       originalSenderEmail,
+      originalRecipientEmails,
+      forwardedMessageDetected,
       messageId: "<forwarded-message@forwarding.example>",
       conversationId: "conversation-789",
     }));

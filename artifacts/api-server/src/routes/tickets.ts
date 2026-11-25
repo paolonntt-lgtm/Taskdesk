@@ -109,7 +109,7 @@ import
  from "../lib/emailClientAssociation"
 ;
 
-import { extractForwardedSender } from "../lib/forwardedEmailSender";
+import { extractForwardedEmailDetails } from "../lib/forwardedEmailSender";
 
 import 
 {
@@ -171,6 +171,7 @@ const TICKET_LIST_COLS =
   emailMessageId: ticketsTable.emailMessageId,
   emailConversationId: ticketsTable.emailConversationId,
   emailOriginalSender: ticketsTable.emailOriginalSender,
+  emailOriginalRecipient: ticketsTable.emailOriginalRecipient,
   recurrenceRule: ticketsTable.recurrenceRule,
   recurrenceNextAt: ticketsTable.recurrenceNextAt,
   recurrenceParentId: ticketsTable.recurrenceParentId,
@@ -353,6 +354,7 @@ function buildTicketWithDetails(
     emailClientAssociationSource: _emailClientAssociationSource,
     emailClientAssociationForwarded: _emailClientAssociationForwarded,
     emailOriginalSender: _emailOriginalSender,
+    emailOriginalRecipient: _emailOriginalRecipient,
     suggestedClientId: _suggestedClientId,
     resolutionNoteBy: _resolutionNoteBy,
     ...ticketFields
@@ -1631,8 +1633,23 @@ router.get("/tickets/:id", requireAuth, async (req, res): Promise<void> => {
     !ticket.clientId &&
     (ticket.inboundChannelId || ticket.emailMessageId || ticket.emailConversationId)
       ? (async () => {
-          const senderEmail = normalizeSenderEmail(ticket.resource ?? "");
-          if (!senderEmail) return undefined;
+          const forwardedDetails = extractForwardedEmailDetails(ticket.description ?? "");
+          const originalSender = ticket.emailOriginalSender ?? forwardedDetails?.senderEmail;
+          const isForwardedMessage = ticket.emailClientAssociationForwarded === true ||
+            forwardedDetails != null ||
+            (!!originalSender && normalizeSenderEmail(originalSender) !== normalizeSenderEmail(ticket.resource ?? ""));
+          const isSelfForwarded = isForwardedMessage &&
+            !!originalSender &&
+            normalizeSenderEmail(originalSender) === normalizeSenderEmail(ticket.resource ?? "");
+          const recipientEmails = forwardedDetails?.recipientEmails ?? [];
+          const originalRecipient = ticket.emailOriginalRecipient ??
+            (recipientEmails.length === 1 ? recipientEmails[0] : null);
+          const emailForAssociation = normalizeSenderEmail(isSelfForwarded
+            ? originalRecipient ?? ""
+            : isForwardedMessage
+              ? originalSender ?? ""
+              : ticket.resource ?? "");
+          if (!emailForAssociation) return undefined;
           const clients = await db.select({
             id: clientsTable.id,
             name: clientsTable.name,
@@ -1642,7 +1659,7 @@ router.get("/tickets/:id", requireAuth, async (req, res): Promise<void> => {
           }).from(clientsTable).where(eq(clientsTable.organizationId, orgId));
           return resolveEmailClientAssociation({
             organizationId: orgId,
-            senderEmail,
+            senderEmail: emailForAssociation,
             clients: clients.map((client) => ({ ...client, organizationId: orgId })),
           }).clientAssociationIssue;
         })()
@@ -1692,13 +1709,21 @@ router.get("/tickets/:id", requireAuth, async (req, res): Promise<void> => {
     ticket.emailMessageId != null ||
     ticket.emailConversationId != null;
   if (clientsEnabled && !ticket.clientId && hasInboundEmailMetadata) {
-    const parsedOriginalSender = extractForwardedSender(ticket.description ?? "");
-    const originalSender = ticket.emailOriginalSender ?? parsedOriginalSender;
+    const parsedForwardedDetails = extractForwardedEmailDetails(ticket.description ?? "");
+    const originalSender = ticket.emailOriginalSender ?? parsedForwardedDetails?.senderEmail;
+    const parsedRecipientEmails = parsedForwardedDetails?.recipientEmails ?? [];
+    const originalRecipient = ticket.emailOriginalRecipient ??
+      (parsedRecipientEmails.length === 1 ? parsedRecipientEmails[0] : null);
     const isForwardedMessage = ticket.emailClientAssociationForwarded === true ||
-      parsedOriginalSender != null ||
+      parsedForwardedDetails != null ||
       (!!originalSender && normalizeSenderEmail(originalSender) !== normalizeSenderEmail(ticket.resource ?? ""));
-    const senderForAssociation = isForwardedMessage
-      ? originalSender ?? ""
+    const isSelfForwarded = isForwardedMessage &&
+      !!originalSender &&
+      normalizeSenderEmail(originalSender) === normalizeSenderEmail(ticket.resource ?? "");
+    const senderForAssociation = isSelfForwarded
+      ? originalRecipient ?? ""
+      : isForwardedMessage
+        ? originalSender ?? ""
       : originalSender ?? ticket.resource ?? "";
     (detail as any).clientAssociationEmail = normalizeSenderEmail(senderForAssociation) || null;
   }
@@ -3085,19 +3110,25 @@ router.patch("/tickets/:id", requireAuth, async (req, res): Promise<void> => {
 
       if (addSenderEmailToClient) {
         const selectedClientId = parsed.data.clientId;
-        const parsedOriginalSender = extractForwardedSender(timerState.description ?? "");
-        const originalSender = timerState.emailOriginalSender ?? parsedOriginalSender;
+        const parsedForwardedDetails = extractForwardedEmailDetails(timerState.description ?? "");
+        const originalSender = timerState.emailOriginalSender ?? parsedForwardedDetails?.senderEmail;
         const hasDifferentOriginalSender = !!originalSender &&
           normalizeSenderEmail(originalSender) !== normalizeSenderEmail(timerState.resource ?? "");
         const isForwardedMessage =
           timerState.emailClientAssociationForwarded === true ||
-          parsedOriginalSender != null ||
+          parsedForwardedDetails != null ||
           hasDifferentOriginalSender;
-        const senderAddress = normalizeSenderEmail(
-          isForwardedMessage
+        const parsedRecipientEmails = parsedForwardedDetails?.recipientEmails ?? [];
+        const originalRecipient = timerState.emailOriginalRecipient ??
+          (parsedRecipientEmails.length === 1 ? parsedRecipientEmails[0] : null);
+        const isSelfForwarded = isForwardedMessage &&
+          !!originalSender &&
+          normalizeSenderEmail(originalSender) === normalizeSenderEmail(timerState.resource ?? "");
+        const senderAddress = normalizeSenderEmail(isSelfForwarded
+          ? originalRecipient ?? ""
+          : isForwardedMessage
             ? originalSender ?? ""
-            : timerState.resource ?? "",
-        );
+            : timerState.resource ?? "");
         const hasInboundEmailMetadata = timerState.inboundChannelId != null ||
           timerState.emailMessageId != null ||
           timerState.emailConversationId != null;

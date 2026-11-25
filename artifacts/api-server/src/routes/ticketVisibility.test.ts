@@ -714,6 +714,56 @@ describe("manual ticket visibility", () => {
     );
     expect(savedClientEmail?.email).not.toContain(`forwarder-${runId}@forwarding.example`);
 
+    const [selfForwardClient] = await db.insert(clientsTable).values({
+      organizationId,
+      name: `Self-forwarded invitation client ${runId}`,
+    }).returning({ id: clientsTable.id, name: clientsTable.name });
+    createdClientIds.push(selfForwardClient.id);
+    associationTestClientIds.push(selfForwardClient.id);
+
+    const selfForwardTicketId = await createTicket("Self-forwarded invitation");
+    const selfForwardSender = `inviter-${runId}@forwarding.example`;
+    const selfForwardRecipient = `invitee-${runId}@example.test`;
+    await db.update(ticketsTable)
+      .set({
+        description: [
+          "Ti inoltro l'invito che avevo inviato.",
+          "",
+          "---------- Messaggio inoltrato ---------",
+          `Da: ${selfForwardSender}`,
+          "Inviato: martedì 24 novembre 2026 09:15",
+          `A: ${selfForwardRecipient}`,
+          "Oggetto: Invito",
+          "",
+          "Il tuo account è pronto.",
+        ].join("\n"),
+        emailMessageId: `<self-forward-${runId}@example.test>`,
+        resource: selfForwardSender,
+        emailOriginalSender: selfForwardSender,
+        emailOriginalRecipient: selfForwardRecipient,
+        emailClientAssociationForwarded: true,
+      })
+      .where(eq(ticketsTable.id, selfForwardTicketId));
+    const selfForwardDetailResponse = await request(
+      `/api/tickets/${selfForwardTicketId}`,
+      userSessionId,
+    );
+    expect(selfForwardDetailResponse.status).toBe(200);
+    expect(selfForwardDetailResponse.body.clientAssociationEmail).toBe(selfForwardRecipient);
+    const selfForwardAssociationResponse = await request(
+      `/api/tickets/${selfForwardTicketId}`,
+      userSessionId,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ clientId: selfForwardClient.id, addSenderEmailToClient: true }),
+      },
+    );
+    expect(selfForwardAssociationResponse.status, JSON.stringify(selfForwardAssociationResponse.body)).toBe(200);
+    const [clientAfterSelfForward] = await db.select({ email: clientsTable.email })
+      .from(clientsTable).where(eq(clientsTable.id, selfForwardClient.id));
+    expect(clientAfterSelfForward?.email).toBe(selfForwardRecipient);
+    expect(clientAfterSelfForward?.email).not.toContain(selfForwardSender);
+
     const replaceResponse = await request(`/api/tickets/${associationTicketId}`, userSessionId, {
       method: "PATCH",
       body: JSON.stringify({ clientId: otherOrganizationClient.id }),

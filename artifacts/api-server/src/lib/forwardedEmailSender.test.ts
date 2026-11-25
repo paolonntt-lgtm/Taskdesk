@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
+  extractForwardedEmailDetails,
   extractForwardedSender,
+  extractForwardedDetailsFromEmbeddedEmail,
+  extractForwardedDetailsFromProviderAttachments,
   extractSenderFromEmbeddedEmail,
   extractSenderFromProviderAttachments,
 } from "./forwardedEmailSender";
@@ -21,6 +24,38 @@ describe("forwarded email sender extraction", () => {
     expect(extractForwardedSender(
       "Ti inoltro la richiesta.\n\n---------- Messaggio inoltrato ---------\nDa: cliente@example.it\nOggetto: Supporto",
     )).toBe("cliente@example.it");
+  });
+
+  it("extracts the original recipient when someone forwards their own sent message", () => {
+    expect(extractForwardedEmailDetails([
+      "FYI, I invited this customer earlier.",
+      "",
+      "---------- Forwarded message ---------",
+      "From: Sender <sender@example.test>",
+      "Date: Tue, 24 Nov 2026 09:15:00 +0100",
+      "Subject: Invitation",
+      "To: Customer <customer@example.test>",
+      "",
+      "Your account is ready.",
+    ].join("\n"))).toEqual({
+      senderEmail: "sender@example.test",
+      recipientEmails: ["customer@example.test"],
+    });
+  });
+
+  it("extracts multiple original recipients without treating CC as To", () => {
+    expect(extractForwardedEmailDetails([
+      "------ Messaggio inoltrato --------",
+      "Da: mittente@example.test",
+      "A: Cliente <cliente@example.test>, Altro <altro@example.test>",
+      "Cc: collega@example.test",
+      "Oggetto: Invito",
+      "",
+      "Testo",
+    ].join("\n"))).toEqual({
+      senderEmail: "mittente@example.test",
+      recipientEmails: ["cliente@example.test", "altro@example.test"],
+    });
   });
 
   it("extracts Mittente after other headers in an Italian forwarded block", () => {
@@ -85,7 +120,7 @@ describe("forwarded email sender extraction", () => {
     )).toBeNull();
   });
 
-  it("extracts the From header from an embedded RFC 822 attachment", () => {
+  it("extracts original From and To headers from an embedded RFC 822 attachment", () => {
     const raw = [
       "Content-Type: multipart/mixed; boundary=mailpart",
       "",
@@ -94,20 +129,35 @@ describe("forwarded email sender extraction", () => {
       "Content-Disposition: attachment; filename=original.eml",
       "",
       "From: Client <client@example.it>",
+      "To: Support <support@example.test>",
       "Subject: Hello",
       "",
       "Message body",
       "--mailpart--",
     ].join("\r\n");
     expect(extractSenderFromEmbeddedEmail(raw)).toBe("client@example.it");
+    expect(extractForwardedDetailsFromEmbeddedEmail(raw)).toEqual({
+      senderEmail: "client@example.it",
+      recipientEmails: ["support@example.test"],
+    });
   });
 
-  it("extracts an attached EML from a provider attachment payload", () => {
-    const content = Buffer.from("From: client@example.it\r\nSubject: Hello\r\n\r\nBody").toString("base64");
+  it("extracts original From and To from a provider EML attachment", () => {
+    const content = Buffer.from(
+      "From: client@example.it\r\nTo: support@example.test\r\nSubject: Hello\r\n\r\nBody",
+    ).toString("base64");
     expect(extractSenderFromProviderAttachments([{
       filename: "forwarded.eml",
       content_type: "application/octet-stream",
       content,
     }])).toBe("client@example.it");
+    expect(extractForwardedDetailsFromProviderAttachments([{
+      filename: "forwarded.eml",
+      content_type: "application/octet-stream",
+      content,
+    }])).toEqual({
+      senderEmail: "client@example.it",
+      recipientEmails: ["support@example.test"],
+    });
   });
 });
