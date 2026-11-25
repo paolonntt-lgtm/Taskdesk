@@ -37,6 +37,7 @@ export const ticketsTable = pgTable("tickets", {
   emailMessageId: text("email_message_id"),
   emailConversationId: text("email_conversation_id"),
   emailOriginalSender: text("email_original_sender"),
+  emailOriginalRecipient: text("email_original_recipient"),
   emailClientAssociationReason: text("email_client_association_reason"),
   emailClientAssociationSource: text("email_client_association_source"),
   emailClientAssociationForwarded: boolean("email_client_association_forwarded"),

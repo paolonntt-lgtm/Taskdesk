@@ -14,10 +14,10 @@ import {
   cleanPecSubject,
 } from "../lib/pecUtils";
 import {
-  extractForwardedSender,
+  extractForwardedEmailDetails,
+  extractForwardedDetailsFromEmbeddedEmail,
+  extractForwardedDetailsFromProviderAttachments,
   extractSenderFromRawEmail,
-  extractSenderFromEmbeddedEmail,
-  extractSenderFromProviderAttachments,
 } from "../lib/forwardedEmailSender";
 
 const router: IRouter = Router();
@@ -137,6 +137,8 @@ function extractTextAndAttachments(body: any): {
   attachments: InboundAttachment[];
   overrideSubject?: string;
   originalSenderEmail?: string;
+  originalRecipientEmails?: string[];
+  forwardedMessageDetected?: boolean;
   discard?: boolean;
 } {
   const attachments: InboundAttachment[] = [];
@@ -155,14 +157,22 @@ function extractTextAndAttachments(body: any): {
   }
 
   if (pecResult.isPec && !pecResult.isReceipt) {
+    const bodyForwardedDetails = extractForwardedEmailDetails(pecResult.text);
+    const embeddedForwardedDetails = extractForwardedDetailsFromEmbeddedEmail(rawMimeForPec);
     return {
       text: pecResult.text,
       attachments: pecResult.attachments,
       overrideSubject: pecResult.subject ?? undefined,
       originalSenderEmail:
         extractSenderFromRawEmail(`From: ${pecResult.originalSenderEmail ?? ""}\r\n\r\n`) ??
-        extractForwardedSender(pecResult.text) ??
+        bodyForwardedDetails?.senderEmail ??
+        embeddedForwardedDetails?.senderEmail ??
         undefined,
+      originalRecipientEmails:
+        bodyForwardedDetails?.recipientEmails.length
+          ? bodyForwardedDetails.recipientEmails
+          : embeddedForwardedDetails?.recipientEmails ?? [],
+      forwardedMessageDetected: Boolean(bodyForwardedDetails || embeddedForwardedDetails),
     };
   }
 
@@ -205,14 +215,28 @@ function extractTextAndAttachments(body: any): {
         attachments.push({ filename: ra.filename, mimeType: ra.mimeType, data: oversized ? Buffer.alloc(0) : data, oversized });
       }
     }
+    const bodyForwardedDetails = extractForwardedEmailDetails(providerText);
+    const embeddedForwardedDetails = rawMime
+      ? extractForwardedDetailsFromEmbeddedEmail(rawMime)
+      : null;
+    const providerAttachmentDetails = extractForwardedDetailsFromProviderAttachments(providerAttachments);
     return {
       text: providerText,
       attachments,
       originalSenderEmail:
-        extractForwardedSender(providerText) ??
-        extractSenderFromEmbeddedEmail(rawMime) ??
-        extractSenderFromProviderAttachments(providerAttachments) ??
+        bodyForwardedDetails?.senderEmail ??
+        embeddedForwardedDetails?.senderEmail ??
+        providerAttachmentDetails?.senderEmail ??
         undefined,
+      originalRecipientEmails:
+        bodyForwardedDetails?.recipientEmails.length
+          ? bodyForwardedDetails.recipientEmails
+          : embeddedForwardedDetails?.recipientEmails.length
+            ? embeddedForwardedDetails.recipientEmails
+            : providerAttachmentDetails?.recipientEmails ?? [],
+      forwardedMessageDetected: Boolean(
+        bodyForwardedDetails || embeddedForwardedDetails || providerAttachmentDetails,
+      ),
     };
   }
 
@@ -226,10 +250,20 @@ function extractTextAndAttachments(body: any): {
       const oversized = data.length > MAX_ATTACHMENT_BYTES;
       attachments.push({ filename: ra.filename, mimeType: ra.mimeType, data: oversized ? Buffer.alloc(0) : data, oversized });
     }
+    const bodyForwardedDetails = extractForwardedEmailDetails(text);
+    const embeddedForwardedDetails = extractForwardedDetailsFromEmbeddedEmail(rawMime);
     return {
       text: text || rawMime,
       attachments,
-      originalSenderEmail: extractForwardedSender(text) ?? extractSenderFromEmbeddedEmail(rawMime) ?? undefined,
+      originalSenderEmail:
+        bodyForwardedDetails?.senderEmail ??
+        embeddedForwardedDetails?.senderEmail ??
+        undefined,
+      originalRecipientEmails:
+        bodyForwardedDetails?.recipientEmails.length
+          ? bodyForwardedDetails.recipientEmails
+          : embeddedForwardedDetails?.recipientEmails ?? [],
+      forwardedMessageDetected: Boolean(bodyForwardedDetails || embeddedForwardedDetails),
     };
   }
 
@@ -264,7 +298,15 @@ router.post("/inbound-email", async (req, res): Promise<void> => {
   const fromName = extractField(body, "from_name", "sender_name", "name") || fromNameParsed || fromEmail;
   const subject = decodeMimeWords(extractField(body, "subject", "Subject") || "Support request");
 
-  const { text: bodyText, attachments, overrideSubject, originalSenderEmail, discard } = extractTextAndAttachments(body);
+  const {
+    text: bodyText,
+    attachments,
+    overrideSubject,
+    originalSenderEmail,
+    originalRecipientEmails,
+    forwardedMessageDetected,
+    discard,
+  } = extractTextAndAttachments(body);
 
   if (discard) {
     req.log.info({}, "Inbound email: PEC receipt discarded silently");
@@ -358,6 +400,8 @@ router.post("/inbound-email", async (req, res): Promise<void> => {
     await processInboundEmail({
       fromEmail,
       originalSenderEmail,
+      originalRecipientEmails,
+      forwardedMessageDetected,
       fromName,
       subject: effectiveSubject,
       bodyText,

@@ -10,6 +10,7 @@ import {
   chooseForwardedEmailAssociation,
   normalizeSenderEmail,
   resolveEmailClientAssociation,
+  type EmailClientAssociationResult,
 } from "./emailClientAssociation";
 import { isClientFeatureEnabled } from "./clientFeature";
 import { prefixTicketTitleWithClient } from "./clientTicketTitle";
@@ -125,6 +126,64 @@ async function getInboundClientAssociation(
     senderEmail: normalizedSender,
     clients: clients.map((client) => ({ ...client, organizationId: orgId })),
   });
+}
+
+async function getInboundClientAssociationForRecipients(
+  orgId: number | null,
+  recipientEmails: string[],
+): Promise<{ association: EmailClientAssociationResult; recipientEmail: string | null }> {
+  const normalizedRecipients = [...new Set(
+    recipientEmails.map(normalizeSenderEmail).filter(Boolean),
+  )].slice(0, 20);
+  const noMatch: EmailClientAssociationResult = { clientId: null, suggestedClientId: null };
+  if (normalizedRecipients.length === 0) {
+    return { association: noMatch, recipientEmail: null };
+  }
+  if (orgId == null || !(await isClientFeatureEnabled(orgId))) {
+    return {
+      association: noMatch,
+      recipientEmail: normalizedRecipients.length === 1 ? normalizedRecipients[0] : null,
+    };
+  }
+
+  const clients = await db.select({
+    id: clientsTable.id,
+    name: clientsTable.name,
+    alias: clientsTable.alias,
+    email: clientsTable.email,
+    pec: clientsTable.pec,
+  }).from(clientsTable).where(eq(clientsTable.organizationId, orgId));
+  const candidates = normalizedRecipients.map((recipientEmail) => ({
+    recipientEmail,
+    association: resolveEmailClientAssociation({
+      organizationId: orgId,
+      senderEmail: recipientEmail,
+      clients: clients.map((client) => ({ ...client, organizationId: orgId })),
+    }),
+  }));
+
+  const conflictingCandidate = candidates.find(({ association }) => association.clientAssociationIssue);
+  if (conflictingCandidate) {
+    return {
+      association: conflictingCandidate.association,
+      recipientEmail: conflictingCandidate.recipientEmail,
+    };
+  }
+
+  const matchedCandidates = candidates.filter(({ association }) => association.clientId != null);
+  const matchedClientIds = new Set(matchedCandidates.map(({ association }) => association.clientId));
+  if (matchedClientIds.size === 1) {
+    const match = matchedCandidates[0];
+    return { association: match.association, recipientEmail: match.recipientEmail };
+  }
+  if (matchedClientIds.size > 1) {
+    return { association: noMatch, recipientEmail: null };
+  }
+
+  return {
+    association: noMatch,
+    recipientEmail: normalizedRecipients.length === 1 ? normalizedRecipients[0] : null,
+  };
 }
 
 const TICKET_NUMBER_RE = /\[#(\d+)\]/;
