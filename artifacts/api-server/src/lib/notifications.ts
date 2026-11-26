@@ -8,6 +8,8 @@ import {
   ticketsTable,
   organizationsTable,
   workspaceMembershipsTable,
+  groupsTable,
+  groupMembersTable,
   type NotificationType,
 } from "@workspace/db";
 import { sendEmailForOrg, buildNotificationEmail } from "./email";
@@ -38,6 +40,68 @@ async function getOrgRecipients(organizationId: number): Promise<Array<{ id: num
   }
   return db.select({ id: usersTable.id, role: usersTable.role }).from(usersTable)
     .where(eq(usersTable.organizationId, organizationId));
+}
+
+async function getTicketNotificationAudience(
+  ticketId: number,
+  organizationId?: number | null,
+) {
+  const [ticket] = await db.select({
+    visibility: ticketsTable.visibility,
+    organizationId: ticketsTable.organizationId,
+    createdBy: ticketsTable.createdBy,
+    assignedTo: ticketsTable.assignedTo,
+    assignedToGroup: ticketsTable.assignedToGroup,
+  }).from(ticketsTable).where(eq(ticketsTable.id, ticketId)).limit(1);
+  if (!ticket) return null;
+  if (organizationId != null && organizationId !== ticket.organizationId) return null;
+
+  const ticketOrganizationId = organizationId ?? ticket.organizationId ?? null;
+  if (ticketOrganizationId == null) return null;
+
+  const [workspaceRecipients, subscriptions] = await Promise.all([
+    getOrgRecipients(ticketOrganizationId),
+    db
+      .select({ userId: ticketSubscriptionsTable.userId })
+      .from(ticketSubscriptionsTable)
+      .where(and(
+        eq(ticketSubscriptionsTable.ticketId, ticketId),
+        eq(ticketSubscriptionsTable.organizationId, ticketOrganizationId),
+      )),
+  ]);
+
+  const relatedUserIds = new Set<number>([
+    ticket.createdBy,
+    ...(ticket.assignedTo == null ? [] : [ticket.assignedTo]),
+    ...subscriptions.map(({ userId }) => userId),
+  ]);
+
+  if (ticket.assignedToGroup) {
+    const [assignedGroup] = await db
+      .select({ id: groupsTable.id })
+      .from(groupsTable)
+      .where(and(
+        eq(groupsTable.organizationId, ticketOrganizationId),
+        eq(groupsTable.name, ticket.assignedToGroup),
+      ))
+      .limit(1);
+    if (assignedGroup) {
+      const groupMembers = await db
+        .select({ userId: groupMembersTable.userId })
+        .from(groupMembersTable)
+        .where(eq(groupMembersTable.groupId, assignedGroup.id));
+      for (const member of groupMembers) relatedUserIds.add(member.userId);
+    }
+  }
+
+  const recipientIds = new Set(workspaceRecipients
+    .filter((recipient) =>
+      relatedUserIds.has(recipient.id) &&
+      (ticket.visibility !== "admins" || recipient.role === "admin")
+    )
+    .map(({ id }) => id));
+
+  return { organizationId: ticketOrganizationId, recipientIds };
 }
 
 async function sendExpoPushNotifications(
@@ -195,26 +259,11 @@ export async function createNotificationsForSubscribers(
   alsoExcludeIds?: number[]
 ): Promise<void> {
   const excludeSet = new Set([excludeUserId, ...(alsoExcludeIds ?? [])]);
-  const [ticket] = ticketId
-    ? await db.select({ visibility: ticketsTable.visibility }).from(ticketsTable).where(eq(ticketsTable.id, ticketId)).limit(1)
-    : [];
-  const adminsOnly = ticket?.visibility === "admins";
-
-  const subs = await db
-    .select({ userId: ticketSubscriptionsTable.userId })
-    .from(ticketSubscriptionsTable)
-    .where(
-      and(
-        eq(ticketSubscriptionsTable.ticketId, ticketId),
-        ...(organizationId != null ? [eq(ticketSubscriptionsTable.organizationId, organizationId)] : [])
-      )
-    );
-
-  const candidateIds = subs.map((s) => s.userId).filter((id) => !excludeSet.has(id));
+  const audience = await getTicketNotificationAudience(ticketId, organizationId);
+  if (!audience) return;
+  const candidateIds = [...audience.recipientIds].filter((id) => !excludeSet.has(id));
   if (candidateIds.length === 0) return;
 
-  const workspaceRecipients = organizationId == null ? [] : await getOrgRecipients(organizationId);
-  const allowedRecipientIds = new Set(workspaceRecipients.map((recipient) => recipient.id));
   const candidates = await db
     .select({
       id: usersTable.id,
@@ -228,24 +277,20 @@ export async function createNotificationsForSubscribers(
       inArray(usersTable.id, candidateIds),
       eq(usersTable.isActive, true),
     ));
-  const allowedCandidates = candidates.filter((candidate) =>
-    allowedRecipientIds.has(candidate.id) &&
-    (!adminsOnly || workspaceRecipients.some((recipient) => recipient.id === candidate.id && recipient.role === "admin"))
-  );
-  if (allowedCandidates.length === 0) return;
+  if (candidates.length === 0) return;
 
-  const prefs = await getChannelPrefs(allowedCandidates.map((u) => u.id), type);
-  const textByUserId = new Map(allowedCandidates.map((user) => [
+  const prefs = await getChannelPrefs(candidates.map((u) => u.id), type);
+  const textByUserId = new Map(candidates.map((user) => [
     user.id,
     renderNotificationText(content, languageForRecipient(user.preferredLanguage)),
   ]));
 
-  const inAppTargets = allowedCandidates.filter((u) => prefs.get(u.id)?.inApp !== false).map((u) => u.id);
+  const inAppTargets = candidates.filter((u) => prefs.get(u.id)?.inApp !== false).map((u) => u.id);
   if (inAppTargets.length > 0) {
     await db.insert(notificationsTable).values(
       inAppTargets.map((id) => ({
         userId: id,
-        organizationId: organizationId ?? undefined,
+        organizationId: audience.organizationId,
         ticketId,
         type,
         notificationText: textByUserId.get(id)!,
@@ -254,12 +299,12 @@ export async function createNotificationsForSubscribers(
     );
   }
 
-  const pushNotifications = allowedCandidates
+  const pushNotifications = candidates
     .filter((u) => prefs.get(u.id)?.inApp !== false && u.expoPushToken)
     .map((u) => ({ token: u.expoPushToken!, body: textByUserId.get(u.id)! }));
   void sendExpoPushNotifications(pushNotifications, "TaskDesk", ticketId);
 
-  void dispatchEmails(allowedCandidates, prefs, content, ticketId, organizationId);
+  void dispatchEmails(candidates, prefs, content, ticketId, audience.organizationId);
 }
 
 export async function createNotificationsForTicket(
@@ -269,16 +314,15 @@ export async function createNotificationsForTicket(
   type: NotificationType = "system",
   organizationId?: number | null
 ): Promise<void> {
-  const [ticket] = await db.select({ visibility: ticketsTable.visibility }).from(ticketsTable).where(eq(ticketsTable.id, ticketId)).limit(1);
-  const adminsOnly = ticket?.visibility === "admins";
-  const conditions = [ne(usersTable.id, excludeUserId), eq(usersTable.isActive, true)];
-  const workspaceRecipients = organizationId != null
-    ? await getOrgRecipients(organizationId)
-    : await db.select({ id: usersTable.id, role: usersTable.role }).from(usersTable).where(eq(usersTable.isActive, true));
-  const allowedRecipientIds = new Set(workspaceRecipients.filter((recipient) =>
-    recipient.id !== excludeUserId && (!adminsOnly || recipient.role === "admin")
-  ).map((recipient) => recipient.id));
-  if (allowedRecipientIds.size === 0) return;
+  const audience = await getTicketNotificationAudience(ticketId, organizationId);
+  if (!audience) return;
+  const candidateIds = [...audience.recipientIds].filter((id) => id !== excludeUserId);
+  if (candidateIds.length === 0) return;
+  const conditions = [
+    ne(usersTable.id, excludeUserId),
+    eq(usersTable.isActive, true),
+    inArray(usersTable.id, candidateIds),
+  ];
   const candidates = await db
     .select({
       id: usersTable.id,
@@ -288,7 +332,7 @@ export async function createNotificationsForTicket(
       preferredLanguage: usersTable.preferredLanguage,
     })
     .from(usersTable)
-    .where(and(...conditions, inArray(usersTable.id, [...allowedRecipientIds])));
+    .where(and(...conditions));
   if (candidates.length === 0) return;
 
   const prefs = await getChannelPrefs(candidates.map((u) => u.id), type);
@@ -303,7 +347,7 @@ export async function createNotificationsForTicket(
     await db.insert(notificationsTable).values(
       inAppTargets.map((id) => ({
         userId: id,
-        organizationId,
+        organizationId: audience.organizationId,
         ticketId,
         type,
         notificationText: textByUserId.get(id)!,
@@ -319,12 +363,12 @@ export async function createNotificationsForTicket(
   void sendExpoPushNotifications(pushNotifications, "TaskDesk", ticketId);
 
   // Email dispatch (independent of in-app)
-  void dispatchEmails(candidates, prefs, content, ticketId, organizationId);
+  void dispatchEmails(candidates, prefs, content, ticketId, audience.organizationId);
 }
 
 /**
- * Send an in-app (+ push + email) notification to every active member of an org,
- * excluding the author. ticketId is null for non-ticket notifications.
+ * Send organization-wide notifications for non-ticket events. Ticket-linked
+ * notifications use the ticket's creator, assignees, and followers instead.
  */
 export async function createNotificationsForOrg(
   organizationId: number,
@@ -333,13 +377,14 @@ export async function createNotificationsForOrg(
   type: NotificationType = "system",
   ticketId: number | null = null,
 ): Promise<void> {
-  const [ticket] = ticketId
-    ? await db.select({ visibility: ticketsTable.visibility }).from(ticketsTable).where(eq(ticketsTable.id, ticketId)).limit(1)
-    : [];
-  const adminsOnly = ticket?.visibility === "admins";
+  if (ticketId != null) {
+    await createNotificationsForTicket(ticketId, content, excludeUserId, type, organizationId);
+    return;
+  }
+
   const workspaceRecipients = await getOrgRecipients(organizationId);
   const allowedRecipientIds = new Set(workspaceRecipients.filter((recipient) =>
-    recipient.id !== excludeUserId && (!adminsOnly || recipient.role === "admin")
+    recipient.id !== excludeUserId
   ).map((recipient) => recipient.id));
   if (allowedRecipientIds.size === 0) return;
   const candidates = await db
