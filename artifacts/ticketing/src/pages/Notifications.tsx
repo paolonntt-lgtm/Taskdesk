@@ -30,7 +30,6 @@ import {
 } from '@mui/icons-material';
 import { useLocation } from 'wouter';
 import {
-  getListNotificationsQueryKey,
   useListNotifications,
   useMarkNotificationUnread,
   useMarkNotificationRead,
@@ -39,6 +38,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
 import { NotificationTypeIcon } from '../components/NotificationTypeIcon';
+import { getUserNotificationsQueryKey } from '../lib/notificationQueryKey';
 
 type Filter = 'all' | 'unread' | 'read';
 
@@ -105,7 +105,7 @@ function NotificationSkeleton() {
 
 export default function NotificationsPage() {
   const { t, lang } = useLanguage();
-  const { switchWorkspace } = useAuth();
+  const { user, switchWorkspace } = useAuth();
   const theme = useTheme();
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
@@ -117,7 +117,7 @@ export default function NotificationsPage() {
 
   const notificationsQuery = useListNotifications({
     query: {
-      queryKey: getListNotificationsQueryKey(),
+      queryKey: getUserNotificationsQueryKey(user?.id),
       staleTime: 20_000,
       refetchOnWindowFocus: true,
     },
@@ -150,10 +150,10 @@ export default function NotificationsPage() {
     setMarkingId(notification.id);
     markRead.mutate({ id: notification.id }, {
       onSuccess: (updated) => {
-        queryClient.setQueryData(getListNotificationsQueryKey(), (current: NotificationItem[] | undefined) =>
+        queryClient.setQueryData(getUserNotificationsQueryKey(user?.id), (current: NotificationItem[] | undefined) =>
           current?.map((item) => item.id === updated.id ? { ...item, isRead: true } : item),
         );
-        queryClient.invalidateQueries({ queryKey: getListNotificationsQueryKey() });
+        queryClient.invalidateQueries({ queryKey: getUserNotificationsQueryKey(user?.id) });
         setMarkingId(null);
       },
       onError: () => setMarkingId(null),
@@ -165,10 +165,10 @@ export default function NotificationsPage() {
     setMarkingId(notification.id);
     markUnread.mutate({ id: notification.id }, {
       onSuccess: (updated) => {
-        queryClient.setQueryData(getListNotificationsQueryKey(), (current: NotificationItem[] | undefined) =>
+        queryClient.setQueryData(getUserNotificationsQueryKey(user?.id), (current: NotificationItem[] | undefined) =>
           current?.map((item) => item.id === updated.id ? { ...item, isRead: false } : item),
         );
-        queryClient.invalidateQueries({ queryKey: getListNotificationsQueryKey() });
+        queryClient.invalidateQueries({ queryKey: getUserNotificationsQueryKey(user?.id) });
         setMarkingId(null);
       },
       onError: () => setMarkingId(null),
@@ -198,14 +198,14 @@ export default function NotificationsPage() {
         method: 'PATCH',
         credentials: 'include',
       });
-      await queryClient.invalidateQueries({ queryKey: getListNotificationsQueryKey() });
+      await queryClient.invalidateQueries({ queryKey: getUserNotificationsQueryKey(user?.id) });
       await switchWorkspace(data.workspace.id);
       setLocation('/');
     } catch (error) {
       setInviteActionError(error instanceof Error
         ? error.message
         : (lang === 'it' ? 'Impossibile accettare l’invito.' : 'Could not accept the invitation.'));
-      void queryClient.invalidateQueries({ queryKey: getListNotificationsQueryKey() });
+      void queryClient.invalidateQueries({ queryKey: getUserNotificationsQueryKey(user?.id) });
     } finally {
       setAcceptingInviteId(null);
     }
@@ -228,12 +228,12 @@ export default function NotificationsPage() {
         method: 'PATCH',
         credentials: 'include',
       });
-      await queryClient.invalidateQueries({ queryKey: getListNotificationsQueryKey() });
+      await queryClient.invalidateQueries({ queryKey: getUserNotificationsQueryKey(user?.id) });
     } catch (error) {
       setInviteActionError(error instanceof Error
         ? error.message
         : (lang === 'it' ? 'Impossibile rifiutare l’invito.' : 'Could not decline the invitation.'));
-      void queryClient.invalidateQueries({ queryKey: getListNotificationsQueryKey() });
+      void queryClient.invalidateQueries({ queryKey: getUserNotificationsQueryKey(user?.id) });
     } finally {
       setRejectingInviteId(null);
     }

@@ -65,8 +65,9 @@ import { useAuth } from '../contexts/AuthContext';
 import { useColorMode } from '../App';
 import { useLanguage } from '../contexts/LanguageContext';
 import { DashboardEditModeContext } from '../contexts/DashboardEditModeContext';
-import { useListNotifications, useMarkAllNotificationsRead, useMarkNotificationRead, useMarkNotificationUnread, getListNotificationsQueryKey, useGetPersonalTimeTrackingReport } from '@workspace/api-client-react';
+import { useListNotifications, useMarkAllNotificationsRead, useMarkNotificationRead, useMarkNotificationUnread, useGetPersonalTimeTrackingReport } from '@workspace/api-client-react';
 import { canAccessPersonalTimeReport, shouldShowPersonalTimeReport } from '../lib/personalTimeReportAccess';
+import { getUserNotificationsQueryKey } from '../lib/notificationQueryKey';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Lang } from '../i18n/translations';
 import { useBrowserNotifications } from '../hooks/useBrowserNotifications';
@@ -485,7 +486,13 @@ export default function Layout({
   };
 
   const { data: notifications = [] } = useListNotifications({
-    query: { enabled: !!user, refetchInterval: 40_000, refetchIntervalInBackground: false, staleTime: 20_000 } as any,
+    query: {
+      queryKey: getUserNotificationsQueryKey(user?.id),
+      enabled: !!user,
+      refetchInterval: 40_000,
+      refetchIntervalInBackground: false,
+      staleTime: 20_000,
+    } as any,
   });
 
   const markAllRead = useMarkAllNotificationsRead();
@@ -600,10 +607,10 @@ export default function Layout({
   const handleMarkAllRead = () => {
     markAllRead.mutate(undefined, {
       onSuccess: () => {
-        queryClient.setQueryData(getListNotificationsQueryKey(), (current: any[] | undefined) =>
+        queryClient.setQueryData(getUserNotificationsQueryKey(user?.id), (current: any[] | undefined) =>
           current?.map((notification) => ({ ...notification, isRead: true })),
         );
-        queryClient.invalidateQueries({ queryKey: getListNotificationsQueryKey() });
+        queryClient.invalidateQueries({ queryKey: getUserNotificationsQueryKey(user?.id) });
       },
     });
     handleMenuClose();
@@ -626,10 +633,10 @@ export default function Layout({
     if (!notification.isRead) {
       markNotificationRead.mutate({ id: notification.id }, {
         onSuccess: (updated) => {
-          queryClient.setQueryData(getListNotificationsQueryKey(), (current: any[] | undefined) =>
+          queryClient.setQueryData(getUserNotificationsQueryKey(user?.id), (current: any[] | undefined) =>
             current?.map((item) => item.id === updated.id ? { ...item, isRead: true } : item),
           );
-          queryClient.invalidateQueries({ queryKey: getListNotificationsQueryKey() });
+          queryClient.invalidateQueries({ queryKey: getUserNotificationsQueryKey(user?.id) });
         },
       });
     }
@@ -664,7 +671,7 @@ export default function Layout({
         method: 'PATCH',
         credentials: 'include',
       });
-      await queryClient.invalidateQueries({ queryKey: getListNotificationsQueryKey() });
+      await queryClient.invalidateQueries({ queryKey: getUserNotificationsQueryKey(user?.id) });
       handleMenuClose();
       await switchWorkspace(data.workspace.id);
       setLocation('/');
@@ -672,7 +679,7 @@ export default function Layout({
       setWorkspaceInviteActionError(error instanceof Error
         ? error.message
         : (lang === 'it' ? 'Impossibile accettare l’invito.' : 'Could not accept the invitation.'));
-      void queryClient.invalidateQueries({ queryKey: getListNotificationsQueryKey() });
+      void queryClient.invalidateQueries({ queryKey: getUserNotificationsQueryKey(user?.id) });
     } finally {
       setAcceptingInviteNotificationId(null);
     }
@@ -694,13 +701,13 @@ export default function Layout({
         method: 'PATCH',
         credentials: 'include',
       });
-      await queryClient.invalidateQueries({ queryKey: getListNotificationsQueryKey() });
+      await queryClient.invalidateQueries({ queryKey: getUserNotificationsQueryKey(user?.id) });
       handleMenuClose();
     } catch (error) {
       setWorkspaceInviteActionError(error instanceof Error
         ? error.message
         : (lang === 'it' ? 'Impossibile rifiutare l’invito.' : 'Could not decline the invitation.'));
-      void queryClient.invalidateQueries({ queryKey: getListNotificationsQueryKey() });
+      void queryClient.invalidateQueries({ queryKey: getUserNotificationsQueryKey(user?.id) });
     } finally {
       setRejectingInviteNotificationId(null);
     }
@@ -709,21 +716,21 @@ export default function Layout({
     event.stopPropagation();
     if (!notification.isRead || markNotificationUnread.isPending) return;
 
-    queryClient.setQueryData(getListNotificationsQueryKey(), (current: any[] | undefined) =>
+    queryClient.setQueryData(getUserNotificationsQueryKey(user?.id), (current: any[] | undefined) =>
       current?.map((item) => item.id === notification.id ? { ...item, isRead: false } : item),
     );
     markNotificationUnread.mutate({ id: notification.id }, {
       onSuccess: (updated) => {
-        queryClient.setQueryData(getListNotificationsQueryKey(), (current: any[] | undefined) =>
+        queryClient.setQueryData(getUserNotificationsQueryKey(user?.id), (current: any[] | undefined) =>
           current?.map((item) => item.id === updated.id ? { ...item, isRead: false } : item),
         );
-        queryClient.invalidateQueries({ queryKey: getListNotificationsQueryKey() });
+        queryClient.invalidateQueries({ queryKey: getUserNotificationsQueryKey(user?.id) });
       },
       onError: () => {
-        queryClient.setQueryData(getListNotificationsQueryKey(), (current: any[] | undefined) =>
+        queryClient.setQueryData(getUserNotificationsQueryKey(user?.id), (current: any[] | undefined) =>
           current?.map((item) => item.id === notification.id ? { ...item, isRead: true } : item),
         );
-        queryClient.invalidateQueries({ queryKey: getListNotificationsQueryKey() });
+        queryClient.invalidateQueries({ queryKey: getUserNotificationsQueryKey(user?.id) });
       },
     });
   };

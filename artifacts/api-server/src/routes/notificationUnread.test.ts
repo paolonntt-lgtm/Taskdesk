@@ -19,6 +19,7 @@ let organizationId: number;
 let userIds: number[] = [];
 let sessionIds: string[] = [];
 let notificationId: number;
+let otherUserNotificationId: number;
 
 async function request(path: string, sessionId: string, method = "GET") {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -62,6 +63,13 @@ describe("mark notification unread", () => {
       isRead: true,
     }).returning({ id: notificationsTable.id });
     notificationId = notification.id;
+    const [otherUserNotification] = await db.insert(notificationsTable).values({
+      userId: userIds[1],
+      type: "system",
+      notificationText: `Other user's notification ${runId}`,
+      isRead: false,
+    }).returning({ id: notificationsTable.id });
+    otherUserNotificationId = otherUserNotification.id;
 
     server = createServer(app);
     await new Promise<void>((resolve, reject) => {
@@ -79,7 +87,10 @@ describe("mark notification unread", () => {
         server.close((error) => error ? reject(error) : resolve());
       });
     }
-    if (notificationId) await db.delete(notificationsTable).where(eq(notificationsTable.id, notificationId));
+    const notificationIds = [notificationId, otherUserNotificationId].filter(Boolean);
+    if (notificationIds.length) {
+      await db.delete(notificationsTable).where(inArray(notificationsTable.id, notificationIds));
+    }
     if (sessionIds.length) await db.delete(sessionsTable).where(inArray(sessionsTable.sessionId, sessionIds));
     if (userIds.length) await db.delete(usersTable).where(inArray(usersTable.id, userIds));
     if (organizationId) await db.delete(organizationsTable).where(eq(organizationsTable.id, organizationId));
@@ -99,6 +110,9 @@ describe("mark notification unread", () => {
     expect(listResponse.status).toBe(200);
     expect(listResponse.body).toEqual(
       expect.arrayContaining([expect.objectContaining({ id: notificationId, isRead: false })]),
+    );
+    expect(listResponse.body).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: otherUserNotificationId })]),
     );
 
     const otherUserResponse = await request(

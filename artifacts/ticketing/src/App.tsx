@@ -333,10 +333,13 @@ function AppShell() {
       getCurrentUser: () => userRef.current,
       setCurrentUser: (freshUser) => {
         const previous = userRef.current;
+        const identityChanged = previous?.id !== freshUser.id;
+        const workspaceChanged =
+          (freshUser as any).activeWorkspaceId !== (previous as any)?.activeWorkspaceId;
         activeWorkspaceCacheId = (freshUser as any).activeWorkspaceId ?? freshUser.organizationId ?? null;
         userRef.current = freshUser;
         setUser(freshUser);
-        if ((freshUser as any).activeWorkspaceId !== (previous as any)?.activeWorkspaceId) {
+        if (identityChanged || workspaceChanged) {
           qc.clear();
           setLocation("/");
         }
