@@ -332,10 +332,12 @@ describe("mobile ticket detail client and assignee", () => {
       primaryDetails!.compareDocumentPosition(description!) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(description!.nextElementSibling).toBe(comments);
-    expect(primaryDetails?.textContent).toContain(translations.it.ticketDetail.status);
-    expect(primaryDetails?.textContent).toContain(translations.it.ticketDetail.priority);
+    expect(primaryDetails?.textContent).toContain(translations.it.ticketDetail.statusFieldCaption);
+    expect(primaryDetails?.textContent).toContain(translations.it.ticketDetail.priorityFieldCaption);
     expect(host.querySelector('[data-testid="ticket-additional-details"]')).toBeNull();
-    expect(host.textContent).not.toContain("Admin User");
+    expect(host.textContent).toContain("Admin User");
+    expect(host.textContent).toContain("Mario Rossi");
+    expect(host.querySelector('[data-testid="ticket-tools-panel"]')).not.toBeNull();
 
     await act(async () => moreDetailsButton?.click());
     const additionalDetails = host.querySelector('[data-testid="ticket-additional-details"]');
@@ -345,6 +347,20 @@ describe("mobile ticket detail client and assignee", () => {
 
     await act(async () => moreDetailsButton?.click());
     expect(host.querySelector('[data-testid="ticket-additional-details"]')).toBeNull();
+  });
+
+  it("keeps admin actions in the tools panel and expands pending attachments", async () => {
+    await renderScreen();
+
+    expect(host.querySelector('[data-testid="ticket-recurrence-tool"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="ticket-duplicate-tool"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="ticket-assignment-tool"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="ticket-additional-details"]')).toBeNull();
+
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="ticket-attachments-tool"]')?.click();
+    });
+    expect(host.textContent).toContain(translations.it.ticketDetail.noPendingUploads);
   });
 
   it("updates status and priority from the compact ticket header", async () => {
@@ -572,6 +588,9 @@ describe("mobile ticket detail client and assignee", () => {
       },
     ];
     await renderScreen();
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="ticket-history-tool"]')?.click();
+    });
 
     const history = host.querySelector('[data-testid="ticket-field-change-history"]');
     expect(history?.textContent).toContain(translations.it.ticketDetail.fieldChangeHistory);

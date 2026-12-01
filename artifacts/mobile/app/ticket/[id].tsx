@@ -40,6 +40,7 @@ import { getTicketDetailBackHref } from "@/utils/ticketCreationNavigation";
 import { formatTicketDeadlineParts } from "@/utils/ticketDeadline";
 
 type RecurrenceFreq = "daily" | "weekly" | "monthly" | "yearly";
+type ExpandedTool = "attachments" | "checklists" | "history" | "time";
 
 interface Ticket {
   id: number; title: string; description: string;
@@ -130,7 +131,20 @@ export default function TicketDetailScreen() {
     <Stack.Screen
       options={{
         headerBackVisible: !ticketListBackHref,
+        headerBackTitle: "",
         gestureEnabled: !ticketListBackHref,
+        headerStyle: { backgroundColor: colors.primary },
+        headerTintColor: colors.primaryForeground,
+        headerShadowVisible: false,
+        headerTitle: t.ticketDetail.screenTitle,
+        headerTitleStyle: {
+          color: colors.primaryForeground,
+          fontFamily: "Inter_600SemiBold",
+          fontSize: 14,
+        },
+        headerRight: () => (
+          <Text style={s.headerBrand}>{t.ticketDetail.screenBrand}</Text>
+        ),
         headerLeft: ticketListBackHref
           ? () => (
               <TouchableOpacity
@@ -138,12 +152,9 @@ export default function TicketDetailScreen() {
                 accessibilityLabel={t.ticketDetail.goBack}
                 testID="ticket-detail-back-to-list"
                 onPress={handleBack}
-                style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 8, paddingRight: 12 }}
+                style={s.headerBackButton}
               >
-                <Feather name="chevron-left" size={22} color={colors.primary} />
-                <Text style={{ color: colors.primary, fontFamily: "Inter_500Medium", fontSize: 15 }}>
-                  {t.ticketDetail.goBack}
-                </Text>
+                <Feather name="chevron-left" size={22} color={colors.primaryForeground} />
               </TouchableOpacity>
             )
           : undefined,
@@ -173,6 +184,7 @@ export default function TicketDetailScreen() {
   const [mentionQuery, setMentionQuery] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [showAdditionalDetails, setShowAdditionalDetails] = useState(false);
+  const [expandedTool, setExpandedTool] = useState<ExpandedTool | null>(null);
   const [fieldPicker, setFieldPicker] = useState<"status" | "priority" | null>(null);
   const [pendingAttachments, setPendingAttachments] = useState<PendingTicketAttachment[]>([]);
   const [retryingAttachments, setRetryingAttachments] = useState(false);
@@ -785,6 +797,12 @@ export default function TicketDetailScreen() {
     ...(ticket.resource ? [{ label: t.ticketDetail.resource, value: ticket.resource }] : []),
     ...(workedTimeEnabled && ticket.workedMinutes != null ? [{ label: t.ticketDetail.workedTime, value: formatWorkedDuration(ticket.workedMinutes, lang) }] : []),
   ];
+  const canViewTrackedTime = canViewTicketTrackedTime({
+    organizationTrackingEnabled: timeTrackingModuleEnabled,
+    ticketTrackingEnabled: ticket.timeTrackingEnabled === true,
+    canViewSummary: ticket.canViewTimeTrackingSummary === true,
+    isAdmin,
+  });
 
   return (
     <>
@@ -796,22 +814,21 @@ export default function TicketDetailScreen() {
         showsVerticalScrollIndicator={false}
         bottomOffset={16}
       >
+        <View pointerEvents="none" style={s.screenGlowTop} />
+        <View pointerEvents="none" style={s.screenGlowSide} />
         <View style={s.ticketHeroCard}>
           <View style={s.heroHeader}>
-            <View style={s.heroAccent} />
-            <View style={s.titleRow}>
-              <View style={[s.priorityBar, { backgroundColor: priorityColor }]} />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <View style={s.heroEyebrowRow}>
-                  <Text style={[s.ticketId, { borderColor: `${colors.primaryForeground}55` }]}>Ticket #{ticket.id}</Text>
-                  <View style={s.ticketOpenedAt} testID="ticket-opened-at">
-                    <Feather name="clock" size={12} color={`${colors.primaryForeground}CC`} />
-                    <Text style={s.ticketOpenedAtText} numberOfLines={1}>
-                      {t.ticketDetail.openedAt} {formatDateTime(ticket.createdAt)}
-                    </Text>
-                  </View>
-                </View>
-                <Text style={s.title}>{ticket.title}</Text>
+            <View style={s.heroAccent}>
+              <View style={s.heroAccentPrimary} />
+              <View style={s.heroAccentSecondary} />
+            </View>
+            <View style={s.heroEyebrowRow}>
+              <Text style={[s.ticketId, { borderColor: `${colors.primaryForeground}55` }]}>Ticket #{ticket.id}</Text>
+              <View style={s.ticketOpenedAt} testID="ticket-opened-at">
+                <Feather name="clock" size={12} color={`${colors.primaryForeground}CC`} />
+                <Text style={s.ticketOpenedAtText} numberOfLines={1}>
+                  {t.ticketDetail.openedAt} {formatDateTime(ticket.createdAt)}
+                </Text>
               </View>
               {canEditTicket && (
                 <TouchableOpacity
@@ -822,10 +839,11 @@ export default function TicketDetailScreen() {
                   style={s.heroEditButton}
                 >
                   <Feather name="edit-2" size={15} color={colors.primaryForeground} />
-                  <Text style={s.heroEditText}>{t.ticketDetail.editTicket}</Text>
+                  <Text style={s.heroEditText}>{t.ticketDetail.editActionShort}</Text>
                 </TouchableOpacity>
               )}
             </View>
+            <Text style={s.title}>{ticket.title}</Text>
           </View>
 
           <View style={s.primaryMetaCard} testID="ticket-primary-details">
@@ -838,13 +856,19 @@ export default function TicketDetailScreen() {
                 onPress={() => setFieldPicker("status")}
                 style={s.heroFieldButton}
               >
-                <Text style={s.heroFieldLabel}>{t.ticketDetail.status}</Text>
+              <Text style={s.heroFieldLabel}>{t.ticketDetail.statusFieldCaption}</Text>
                 <View style={s.heroFieldValueRow}>
+                <Feather
+                  name={isClosedKey(ticket.status) ? "check-circle" : "circle"}
+                  size={14}
+                  color={currentStatusColor}
+                />
                   <Text style={[s.heroFieldValue, { color: currentStatusColor }]}>
                     {currentStatusLabel}
                   </Text>
                   <Feather name="chevron-down" size={15} color={colors.primary} />
                 </View>
+              <Text style={s.heroFieldHint}>{t.ticketDetail.statusPermissionHint}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 accessibilityRole="button"
@@ -854,13 +878,14 @@ export default function TicketDetailScreen() {
                 onPress={() => setFieldPicker("priority")}
                 style={[s.heroFieldButton, s.heroPriorityButton]}
               >
-                <Text style={s.heroFieldLabel}>{t.ticketDetail.priority}</Text>
+                <Text style={s.heroFieldLabel}>{t.ticketDetail.priorityFieldCaption}</Text>
                 <View style={s.heroFieldValueRow}>
                   <Text style={[s.heroFieldValue, { color: priorityColor }]}>
                     {t.priority[ticket.priority] ?? ticket.priority}
                   </Text>
                   <Feather name="chevron-down" size={15} color={colors.primary} />
                 </View>
+                <Text style={s.heroFieldHint}>{t.ticketDetail.priorityCurrentHint}</Text>
               </TouchableOpacity>
             </View>
             {primaryMetaRows.length > 0 && (
@@ -885,11 +910,10 @@ export default function TicketDetailScreen() {
 
         <View style={[s.section, s.descriptionSection]} testID="ticket-description-section">
           <View style={s.descriptionHeading}>
-            <View style={s.descriptionIconWrap}>
-              <Feather name="file-text" size={15} color={colors.primary} />
-            </View>
+            <Text style={s.sectionIndex}>01</Text>
             <Text style={s.descriptionTitle}>{t.ticketDetail.description}</Text>
             <View style={s.headingAccent} />
+            <Feather name="file-text" size={14} color={colors.primary} />
           </View>
           <View style={s.descBox} testID="ticket-description-card">
             <Text style={s.desc}>{ticket.description}</Text>
@@ -898,14 +922,16 @@ export default function TicketDetailScreen() {
 
         <View style={[s.section, s.commentsSection]} testID="ticket-comments-section">
           <View style={s.commentsHeading}>
-            <View style={s.commentsIconWrap}>
-              <Feather name="message-circle" size={15} color={colors.accent} />
-            </View>
+            <Text style={s.sectionIndex}>02</Text>
             <Text style={s.sectionTitle}>{t.ticketDetail.comments}</Text>
             <View style={s.commentCountBadge}>
               <Text style={s.commentCountText}>{comments.length}</Text>
             </View>
+            <Feather name="message-circle" size={15} color={colors.accent} />
           </View>
+          {comments.length === 0 && (
+            <Text style={s.emptyCommentsText}>{t.ticketDetail.noComments}</Text>
+          )}
           {comments.map((c) => (
             <View key={c.id} style={s.commentCard} testID={`ticket-comment-${c.id}`}>
               <View style={s.commentHeader}>
@@ -1024,16 +1050,25 @@ export default function TicketDetailScreen() {
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityState={{ expanded: showAdditionalDetails }}
+            accessibilityLabel={showAdditionalDetails ? t.ticketDetail.hideDetails : t.ticketDetail.moreDetails}
             testID="ticket-additional-details-toggle"
             onPress={() => setShowAdditionalDetails((expanded) => !expanded)}
             style={s.additionalDetailsToggle}
           >
-            <Text style={s.additionalDetailsToggleText}>
-              {showAdditionalDetails ? t.ticketDetail.hideDetails : t.ticketDetail.moreDetails}
-            </Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.additionalMetaScroll}>
+              <View style={s.additionalMetaSummary}>
+                {additionalMetaRows.map((item, index) => (
+                  <View key={item.label} style={s.additionalMetaItem}>
+                    <Text style={s.additionalMetaLabel}>{item.label}</Text>
+                    <Text style={s.additionalMetaValue} numberOfLines={1}>{item.value}</Text>
+                    {index < additionalMetaRows.length - 1 && <Text style={s.additionalMetaSeparator}>·</Text>}
+                  </View>
+                ))}
+              </View>
+            </ScrollView>
             <Feather
               name={showAdditionalDetails ? "chevron-up" : "chevron-down"}
-              size={17}
+              size={14}
               color={colors.primary}
             />
           </TouchableOpacity>
@@ -1049,7 +1084,138 @@ export default function TicketDetailScreen() {
           )}
         </View>
 
-        <View style={[s.metaCard, { marginTop: 12, padding: 14 }]} testID="ticket-field-change-history">
+        <View style={s.toolsPanel} testID="ticket-tools-panel">
+          <View style={s.toolsHeading}>
+            <View style={s.toolsHeadingText}>
+              <Text style={s.toolsTitle}>{t.ticketDetail.toolsTitle}</Text>
+              <Text style={s.toolsHint}>{t.ticketDetail.toolsHint}</Text>
+            </View>
+            <Text style={s.otherActions}>{t.ticketDetail.otherActions}</Text>
+          </View>
+          <View style={s.toolsList}>
+            {isAdmin && (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={t.ticketDetail.recurrenceRow}
+                testID="ticket-recurrence-tool"
+                onPress={openRecurrenceModal}
+                style={s.toolRow}
+              >
+                <View style={s.toolIconWrap}>
+                  <Feather name="repeat" size={15} color={colors.primary} />
+                </View>
+                <Text style={s.toolRowTitle}>{t.ticketDetail.recurrenceRow}</Text>
+                <Text style={s.toolRowHint}>{t.ticketDetail.recurrenceToolHint}</Text>
+                <Text style={s.toolAdminTag}>{t.ticketDetail.adminTag}</Text>
+                <Feather name="refresh-cw" size={13} color={colors.mutedForeground} />
+              </TouchableOpacity>
+            )}
+            {isAdmin && (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={t.ticketDetail.duplicateAction}
+                testID="ticket-duplicate-tool"
+                onPress={() => { setCloneScheduledAt(""); setCloneModal(true); }}
+                style={s.toolRow}
+              >
+                <View style={s.toolIconWrap}>
+                  <Feather name="copy" size={15} color={colors.primary} />
+                </View>
+                <Text style={s.toolRowTitle}>{t.ticketDetail.duplicateAction}</Text>
+                <Text style={s.toolRowHint}>{t.ticketDetail.duplicateToolHint}</Text>
+                <Text style={s.toolAdminTag}>{t.ticketDetail.adminTag}</Text>
+                <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={canEditTicket ? t.ticketDetail.editTicket : t.ticketDetail.assignedTo}
+              accessibilityState={{ disabled: !canEditTicket }}
+              testID="ticket-assignment-tool"
+              disabled={!canEditTicket}
+              onPress={() => setEditModal(true)}
+              style={[s.toolRow, !canEditTicket && s.toolRowReadOnly]}
+            >
+              <View style={s.toolIconWrap}>
+                <Feather name="users" size={15} color={colors.primary} />
+              </View>
+              <Text style={s.toolRowTitle}>{t.ticketDetail.assignmentRow}</Text>
+              <Text style={s.toolRowHint} numberOfLines={1}>
+                {t.ticketDetail.assignmentToolHint} · {ticket.assignedToGroup
+                  ? `${t.ticketDetail.group}: ${ticket.assignedToGroup}`
+                  : ticket.assignee?.name ?? t.ticketDetail.unassigned}
+              </Text>
+              {isAdmin && <Text style={s.toolAdminTag}>{t.ticketDetail.adminTag}</Text>}
+              <Feather name={canEditTicket ? "chevron-right" : "lock"} size={15} color={colors.mutedForeground} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ expanded: expandedTool === "attachments" }}
+              testID="ticket-attachments-tool"
+              onPress={() => setExpandedTool((current) => current === "attachments" ? null : "attachments")}
+              style={s.toolRow}
+            >
+              <View style={s.toolIconWrap}>
+                <Feather name="paperclip" size={15} color={colors.primary} />
+              </View>
+              <Text style={s.toolRowTitle}>{t.ticketDetail.attachmentsRow}</Text>
+              <Text style={s.toolRowHint}>
+                {pendingAttachments.length > 0
+                  ? t.ticketDetail.pendingAttachmentsCount(pendingAttachments.length)
+                  : t.ticketDetail.noPendingUploads}
+              </Text>
+              <Feather name={expandedTool === "attachments" ? "chevron-down" : "chevron-right"} size={16} color={colors.mutedForeground} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ expanded: expandedTool === "checklists" }}
+              testID="ticket-checklists-tool"
+              onPress={() => setExpandedTool((current) => current === "checklists" ? null : "checklists")}
+              style={s.toolRow}
+            >
+              <View style={s.toolIconWrap}>
+                <Feather name="check-square" size={15} color={colors.primary} />
+              </View>
+              <Text style={s.toolRowTitle}>{t.checklist.sectionTitle}</Text>
+              <Text style={s.toolRowHint}>
+                {checklists.length > 0 ? `${checklists.length} · ${t.checklist.sectionTitle}` : t.ticketDetail.checklistToolHint}
+              </Text>
+              <Feather name={expandedTool === "checklists" ? "chevron-down" : "chevron-right"} size={16} color={colors.mutedForeground} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ expanded: expandedTool === "history" }}
+              testID="ticket-history-tool"
+              onPress={() => setExpandedTool((current) => current === "history" ? null : "history")}
+              style={s.toolRow}
+            >
+              <View style={s.toolIconWrap}>
+                <Feather name="clock" size={15} color={colors.primary} />
+              </View>
+              <Text style={s.toolRowTitle}>{t.ticketDetail.historyRow}</Text>
+              <Text style={s.toolRowHint}>{t.ticketDetail.historyToolHint}</Text>
+              <Feather name={expandedTool === "history" ? "chevron-down" : "chevron-right"} size={16} color={colors.mutedForeground} />
+            </TouchableOpacity>
+            {canViewTrackedTime && (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ expanded: expandedTool === "time" }}
+                testID="ticket-tracked-time-tool"
+                onPress={() => setExpandedTool((current) => current === "time" ? null : "time")}
+                style={s.toolRow}
+              >
+                <View style={s.toolIconWrap}>
+                  <Feather name="activity" size={15} color={colors.primary} />
+                </View>
+                <Text style={s.toolRowTitle}>{t.ticketDetail.workedTime}</Text>
+                <Text style={s.toolRowHint}>{t.ticketDetail.trackedTimeToolHint}</Text>
+                <Feather name={expandedTool === "time" ? "chevron-down" : "chevron-right"} size={16} color={colors.mutedForeground} />
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+
+        {expandedTool === "history" && <View style={[s.metaCard, s.toolDetail]} testID="ticket-field-change-history">
           <Text style={s.sectionTitle}>{t.ticketDetail.fieldChangeHistory}</Text>
           {ticketActivityQuery.isLoading ? (
             <View style={s.timeEditsStatus}>
@@ -1089,15 +1255,10 @@ export default function TicketDetailScreen() {
               );
             });
           })()}
-        </View>
+        </View>}
 
-        {canViewTicketTrackedTime({
-          organizationTrackingEnabled: timeTrackingModuleEnabled,
-          ticketTrackingEnabled: ticket.timeTrackingEnabled === true,
-          canViewSummary: ticket.canViewTimeTrackingSummary === true,
-          isAdmin,
-        }) && (
-          <View style={[s.metaCard, { marginTop: 12, padding: 14 }]}>
+        {canViewTrackedTime && expandedTool === "time" && (
+          <View style={[s.metaCard, s.toolDetail]}>
             <Text style={[s.sectionTitle, { marginBottom: 8 }]}>{t.ticketDetail.trackedTimeTitle}</Text>
             {ticket.timeTrackingSummary && (
               <View style={s.metaRow}>
@@ -1213,7 +1374,10 @@ export default function TicketDetailScreen() {
           </View>
         )}
 
-        {pendingAttachments.length > 0 && (
+        {expandedTool === "attachments" && pendingAttachments.length === 0 && (
+          <Text style={[s.toolEmpty, s.toolDetail]}>{t.ticketDetail.noPendingUploads}</Text>
+        )}
+        {expandedTool === "attachments" && pendingAttachments.length > 0 && (
           <View style={s.pendingAttachmentsCard}>
             <View style={s.pendingAttachmentsHeader}>
               <Feather name="alert-circle" size={17} color={colors.destructive} />
@@ -1260,30 +1424,8 @@ export default function TicketDetailScreen() {
           </View>
         )}
 
-        {/* Admin: recurrence + clone actions */}
-        {isAdmin && (
-          <View style={[s.section, { flexDirection: "row", gap: 10 }]}>
-            <TouchableOpacity
-              style={[s.actionBtn, ticket.recurrenceRule && s.actionBtnActive]}
-              onPress={openRecurrenceModal}
-            >
-              <Feather name="repeat" size={14} color={ticket.recurrenceRule ? "#fff" : colors.primary} />
-              <Text style={[s.actionBtnText, ticket.recurrenceRule && s.actionBtnTextActive]}>
-                {t.ticketDetail.recurrenceRow}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={s.actionBtn}
-              onPress={() => { setCloneScheduledAt(""); setCloneModal(true); }}
-            >
-              <Feather name="copy" size={14} color={colors.primary} />
-              <Text style={s.actionBtnText}>{t.ticketDetail.duplicateAction}</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
         {/* ── Checklists ── */}
-        <View style={s.section}>
+        {expandedTool === "checklists" && <View style={[s.section, s.toolDetail]}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
             <Text style={s.sectionTitle}>{t.checklist.sectionTitle}</Text>
             {isAdmin && !addingChecklist && (
@@ -1506,7 +1648,7 @@ export default function TicketDetailScreen() {
               </View>
             );
           })}
-        </View>
+        </View>}
 
       </KeyboardAwareScrollView>
 
@@ -1847,45 +1989,72 @@ export default function TicketDetailScreen() {
 const styles = (colors: ReturnType<typeof useColors>) =>
   StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.background },
-    content: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 24, gap: 12 },
+    content: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 24, gap: 10 },
+    headerBrand: { color: colors.primaryForeground + "D9", fontSize: 8, fontFamily: "Inter_600SemiBold", letterSpacing: 1 },
+    headerBackButton: { width: 36, minHeight: 44, alignItems: "flex-start", justifyContent: "center", paddingRight: 8 },
+    screenGlowTop: { position: "absolute", top: -125, right: -86, width: 240, height: 240, borderRadius: 120, backgroundColor: colors.secondary + "66" },
+    screenGlowSide: { position: "absolute", top: 45, left: -145, width: 190, height: 190, borderRadius: 95, backgroundColor: colors.accent + "18" },
     center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
     errorText: { fontSize: 16, color: colors.mutedForeground, fontFamily: "Inter_400Regular" },
     backBtn: { minHeight: 44, backgroundColor: colors.primary, paddingHorizontal: 20, paddingVertical: 10, borderRadius: radii.control },
     backBtnText: { color: colors.primaryForeground, fontFamily: "Inter_600SemiBold" },
     titleRow: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
     priorityBar: { width: 5, borderRadius: 3, alignSelf: "stretch", minHeight: 42 },
-    ticketId: { alignSelf: "flex-start", paddingHorizontal: 8, paddingVertical: 4, borderRadius: radii.compact, borderWidth: 1, backgroundColor: colors.primaryForeground + "18", fontSize: 10, color: colors.primaryForeground, fontFamily: "Inter_600SemiBold" },
-    title: { fontSize: 21, fontWeight: "700" as const, color: colors.primaryForeground, fontFamily: "Inter_700Bold", lineHeight: 25, letterSpacing: -0.3 },
-    ticketOpenedAt: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 5 },
-    ticketOpenedAtText: { flexShrink: 1, fontSize: 10, color: colors.primaryForeground + "D9", fontFamily: "Inter_500Medium" },
+    ticketId: { flexShrink: 0, alignSelf: "flex-start", paddingHorizontal: 8, paddingVertical: 4, borderRadius: radii.compact, borderWidth: 1, backgroundColor: colors.primaryForeground + "18", fontSize: 10, color: colors.primaryForeground, fontFamily: "Inter_600SemiBold", textTransform: "uppercase" },
+    title: { fontSize: 21, fontWeight: "700" as const, color: colors.primaryForeground, fontFamily: "Inter_700Bold", lineHeight: 23, letterSpacing: -0.5, textTransform: "uppercase" },
+    ticketOpenedAt: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 4 },
+    ticketOpenedAtText: { flexShrink: 1, fontSize: 9, color: colors.primaryForeground + "D9", fontFamily: "Inter_500Medium" },
     ticketHeroCard: { borderRadius: radii.card, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, overflow: "hidden" },
-    heroHeader: { backgroundColor: colors.primary, paddingHorizontal: 14, paddingBottom: 14 },
-    heroAccent: { height: 4, marginHorizontal: -14, marginBottom: 12, backgroundColor: colors.accent },
-    heroEyebrowRow: { flexDirection: "row", alignItems: "center", gap: 7, marginBottom: 8 },
-    heroEditButton: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 7, borderWidth: 1, borderColor: colors.primaryForeground + "66", borderRadius: radii.compact, backgroundColor: colors.primaryForeground + "18" },
-    heroEditText: { color: colors.primaryForeground, fontSize: 11, fontFamily: "Inter_600SemiBold" },
+    heroHeader: { backgroundColor: colors.primary, paddingHorizontal: 14, paddingBottom: 12 },
+    heroAccent: { height: 4, flexDirection: "row", marginHorizontal: -14, marginBottom: 10, overflow: "hidden" },
+    heroAccentPrimary: { width: "62%", backgroundColor: colors.primaryForeground + "CC" },
+    heroAccentSecondary: { flex: 1, backgroundColor: colors.accent },
+    heroEyebrowRow: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8 },
+    heroEditButton: { flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 4, paddingVertical: 4 },
+    heroEditText: { color: colors.primaryForeground, fontSize: 10, fontFamily: "Inter_600SemiBold" },
     metaCard: { backgroundColor: colors.card, borderRadius: radii.card, borderWidth: 1, borderColor: colors.border, overflow: "hidden" },
-    descriptionSection: { gap: 8, padding: 12, borderRadius: radii.card, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
+    descriptionSection: { gap: 7, paddingHorizontal: 1, paddingTop: 2, paddingBottom: 1 },
     descriptionHeading: { flexDirection: "row", alignItems: "center", gap: 8 },
-    descriptionIconWrap: { width: 30, height: 30, borderRadius: radii.compact + 2, alignItems: "center", justifyContent: "center", backgroundColor: colors.primary + "18" },
-    headingAccent: { flex: 1, height: 1, marginLeft: 4, backgroundColor: colors.primary + "33" },
-    descriptionTitle: { fontSize: 16, color: colors.foreground, fontFamily: "Inter_600SemiBold" },
+    sectionIndex: { width: 20, height: 19, textAlign: "center", textAlignVertical: "center", overflow: "hidden", borderRadius: 6, backgroundColor: colors.primary, color: colors.primaryForeground, fontSize: 8, fontFamily: "Inter_700Bold", lineHeight: 19 },
+    headingAccent: { flex: 1, height: 1, marginLeft: 2, backgroundColor: colors.border },
+    descriptionTitle: { fontSize: 14, color: colors.foreground, fontFamily: "Inter_700Bold" },
     primaryMetaCard: { overflow: "hidden" },
     heroControls: { flexDirection: "row", gap: 8, padding: 10, backgroundColor: colors.secondary },
-    heroFieldButton: { flex: 1, minWidth: 0, minHeight: 58, justifyContent: "center", paddingHorizontal: 10, paddingVertical: 8, borderRadius: radii.control, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
+    heroFieldButton: { flex: 1, minWidth: 0, minHeight: 68, justifyContent: "center", paddingHorizontal: 10, paddingVertical: 7, borderRadius: radii.control, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
     heroPriorityButton: { borderLeftWidth: 3, borderLeftColor: colors.warning },
     heroFieldLabel: { fontSize: 9, color: colors.mutedForeground, fontFamily: "Inter_600SemiBold", textTransform: "uppercase", letterSpacing: 0.5 },
     heroFieldValueRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4, marginTop: 4 },
     heroFieldValue: { flex: 1, fontSize: 13, color: colors.foreground, fontFamily: "Inter_700Bold" },
-    heroMetadata: { flexDirection: "row", flexWrap: "wrap", alignItems: "stretch", paddingHorizontal: 7, paddingVertical: 8, backgroundColor: colors.card, borderTopWidth: 1, borderTopColor: colors.border },
-    heroMetaItem: { flexGrow: 1, flexBasis: 75, minWidth: 72, paddingHorizontal: 7, paddingVertical: 3 },
+    heroFieldHint: { marginTop: 2, fontSize: 8, color: colors.mutedForeground, fontFamily: "Inter_400Regular" },
+    heroMetadata: { flexDirection: "row", flexWrap: "nowrap", alignItems: "stretch", paddingHorizontal: 6, paddingVertical: 7, backgroundColor: colors.secondary, borderTopWidth: 1, borderTopColor: colors.border },
+    heroMetaItem: { flexGrow: 1, flexBasis: 0, minWidth: 0, paddingHorizontal: 7, paddingVertical: 3 },
     heroMetaItemBorder: { borderLeftWidth: 1, borderLeftColor: colors.border },
     heroMetaItemLast: { flexGrow: 1.2 },
-    metaTileLabel: { fontSize: 10, color: colors.mutedForeground, fontFamily: "Inter_500Medium" },
-    metaTileValue: { marginTop: 2, fontSize: 11, color: colors.foreground, fontFamily: "Inter_600SemiBold" },
-    additionalDetailsSection: { gap: 4 },
-    additionalDetailsToggle: { minHeight: 40, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 8 },
-    additionalDetailsToggleText: { fontSize: 13, color: colors.primary, fontFamily: "Inter_600SemiBold" },
+    metaTileLabel: { fontSize: 9, color: colors.mutedForeground, fontFamily: "Inter_500Medium" },
+    metaTileValue: { marginTop: 2, fontSize: 10, color: colors.foreground, fontFamily: "Inter_600SemiBold" },
+    additionalDetailsSection: { gap: 4, paddingVertical: 3, borderTopWidth: 1, borderTopColor: colors.border, borderBottomWidth: 1, borderBottomColor: colors.border },
+    additionalDetailsToggle: { minHeight: 28, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 1 },
+    additionalMetaScroll: { flex: 1 },
+    additionalMetaSummary: { flexDirection: "row", alignItems: "center", minHeight: 26 },
+    additionalMetaItem: { flexDirection: "row", alignItems: "center", gap: 3, paddingRight: 7 },
+    additionalMetaLabel: { fontSize: 8, color: colors.mutedForeground, fontFamily: "Inter_400Regular" },
+    additionalMetaValue: { fontSize: 8, color: colors.foreground, fontFamily: "Inter_600SemiBold" },
+    additionalMetaSeparator: { marginLeft: 4, color: colors.mutedForeground, fontSize: 10 },
+    toolsPanel: { gap: 7, paddingTop: 2 },
+    toolsHeading: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+    toolsHeadingText: { flex: 1, gap: 2 },
+    toolsTitle: { fontSize: 13, lineHeight: 16, color: colors.foreground, fontFamily: "Inter_700Bold" },
+    toolsHint: { fontSize: 8, lineHeight: 11, color: colors.mutedForeground, fontFamily: "Inter_400Regular" },
+    otherActions: { paddingTop: 2, fontSize: 7, color: colors.mutedForeground, fontFamily: "Inter_600SemiBold", letterSpacing: 0.8, textTransform: "uppercase" },
+    toolsList: { gap: 4, borderTopWidth: 2, borderTopColor: colors.primary, paddingTop: 5 },
+    toolRow: { minHeight: 37, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 6, paddingVertical: 4, borderRadius: radii.compact, backgroundColor: colors.secondary, borderWidth: 1, borderColor: colors.primary + "18" },
+    toolRowReadOnly: { opacity: 0.88 },
+    toolIconWrap: { width: 22, height: 22, borderRadius: 7, alignItems: "center", justifyContent: "center", backgroundColor: colors.primary + "18" },
+    toolRowTitle: { flexShrink: 0, fontSize: 9, color: colors.foreground, fontFamily: "Inter_700Bold" },
+    toolRowHint: { flex: 1, minWidth: 0, fontSize: 8, color: colors.mutedForeground, fontFamily: "Inter_400Regular" },
+    toolAdminTag: { overflow: "hidden", paddingHorizontal: 5, paddingVertical: 3, borderRadius: 4, backgroundColor: colors.warning + "30", color: colors.warning, fontSize: 7, fontFamily: "Inter_700Bold", textTransform: "uppercase" },
+    toolDetail: { marginTop: 3, padding: 11 },
+    toolEmpty: { fontSize: 11, color: colors.mutedForeground, fontFamily: "Inter_400Regular" },
     metaRow: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 14, paddingVertical: 9 },
     metaRowBorder: { borderBottomWidth: 1, borderBottomColor: colors.border },
     metaLabel: { fontSize: 12, color: colors.mutedForeground, fontFamily: "Inter_500Medium" },
@@ -1899,13 +2068,14 @@ const styles = (colors: ReturnType<typeof useColors>) =>
     timeEditMeta: { fontSize: 11, lineHeight: 16, color: colors.mutedForeground, fontFamily: "Inter_400Regular" },
     timeEditValue: { fontSize: 12, lineHeight: 17, color: colors.foreground, fontFamily: "Inter_400Regular" },
     section: {},
-    commentsSection: { gap: 8, padding: 13, borderRadius: radii.card, backgroundColor: colors.secondary + "45", borderWidth: 1, borderColor: colors.primary + "33", borderLeftWidth: 3, borderLeftColor: colors.accent },
+    commentsSection: { gap: 8, paddingLeft: 12, paddingVertical: 1, marginLeft: 4, borderLeftWidth: 1, borderLeftColor: colors.accent },
     commentsHeading: { flexDirection: "row", alignItems: "center", gap: 8 },
     commentsIconWrap: { width: 28, height: 28, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: colors.accent + "20" },
-    commentCountBadge: { minWidth: 24, height: 24, paddingHorizontal: 7, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: colors.accent + "20" },
+    commentCountBadge: { minWidth: 19, height: 19, paddingHorizontal: 5, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: colors.accent + "20" },
     commentCountText: { fontSize: 12, color: colors.accent, fontFamily: "Inter_600SemiBold" },
+    emptyCommentsText: { fontSize: 9, color: colors.mutedForeground, fontFamily: "Inter_400Regular" },
     sectionTitle: { fontSize: 14, fontWeight: "600" as const, color: colors.foreground, marginBottom: 6, fontFamily: "Inter_600SemiBold" },
-    descBox: { backgroundColor: colors.card, borderRadius: radii.control, padding: 14, borderWidth: 1, borderColor: colors.primary + "55", borderLeftWidth: 3 },
+    descBox: { backgroundColor: colors.secondary + "66", borderRadius: radii.compact, paddingHorizontal: 12, paddingVertical: 8, borderLeftWidth: 3, borderLeftColor: colors.primary },
     desc: { fontSize: 15, color: colors.foreground, lineHeight: 22, fontFamily: "Inter_400Regular" },
     pendingAttachmentsCard: {
       gap: 8, padding: 12, borderRadius: radii.control, borderWidth: 1,
@@ -1971,7 +2141,7 @@ const styles = (colors: ReturnType<typeof useColors>) =>
     mentionName: { flex: 1, fontSize: 14, color: colors.foreground, fontFamily: "Inter_500Medium" },
     mentionGroupLabel: { fontSize: 11, color: colors.mutedForeground },
     mentionEmpty: { padding: 12, fontSize: 12, color: colors.mutedForeground },
-    sendBtn: { backgroundColor: colors.primary, width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
+    sendBtn: { backgroundColor: colors.primary, width: 36, height: 36, borderRadius: radii.compact + 2, alignItems: "center", justifyContent: "center" },
     sendBtnDisabled: { opacity: 0.5 },
     modalRoot: { flex: 1, backgroundColor: colors.background },
     modalHeader: {
