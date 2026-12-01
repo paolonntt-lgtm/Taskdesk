@@ -173,6 +173,7 @@ export default function TicketDetailScreen() {
   const [mentionQuery, setMentionQuery] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [showAdditionalDetails, setShowAdditionalDetails] = useState(false);
+  const [fieldPicker, setFieldPicker] = useState<"status" | "priority" | null>(null);
   const [pendingAttachments, setPendingAttachments] = useState<PendingTicketAttachment[]>([]);
   const [retryingAttachments, setRetryingAttachments] = useState(false);
   const [replacingAttachmentIndex, setReplacingAttachmentIndex] = useState<number | null>(null);
@@ -757,6 +758,9 @@ export default function TicketDetailScreen() {
       )
     : orgStatuses;
   const priorityColor = PRIORITY_COLORS[ticket.priority] ?? colors.muted;
+  const currentStatus = orgStatuses.find((status) => status.key === ticket.status);
+  const currentStatusLabel = currentStatus?.label ?? t.status[ticket.status] ?? ticket.status;
+  const currentStatusColor = currentStatus?.color || (isClosedKey(ticket.status) ? colors.success : colors.primary);
   const deadline = formatTicketDeadlineParts(ticket.dueAt, lang);
   const deadlineText = deadline
     ? deadline.expired
@@ -765,8 +769,6 @@ export default function TicketDetailScreen() {
     : null;
 
   const primaryMetaRows = [
-    { label: t.ticketDetail.status, value: t.status[ticket.status] ?? ticket.status },
-    { label: t.ticketDetail.priority, value: t.priority[ticket.priority] ?? ticket.priority },
     { label: t.ticketDetail.category, value: ticket.category },
     ...(ticket.location ? [{ label: t.ticketDetail.location, value: ticket.location }] : []),
     ...(deadlineText ? [{ label: t.ticketDetail.dueAtLabel, value: deadlineText }] : []),
@@ -794,53 +796,90 @@ export default function TicketDetailScreen() {
         showsVerticalScrollIndicator={false}
         bottomOffset={16}
       >
-        <View style={s.titleRow}>
-          <View style={[s.priorityBar, { backgroundColor: priorityColor }]} />
-          <View style={{ flex: 1 }}>
-            <Text style={[s.ticketId, { borderColor: `${priorityColor}55` }]}>Ticket #{ticket.id}</Text>
-            <Text style={s.title}>{ticket.title}</Text>
-            <View style={s.ticketOpenedAt} testID="ticket-opened-at">
-              <Feather name="clock" size={13} color={colors.mutedForeground} />
-              <Text style={s.ticketOpenedAtText}>
-                {t.ticketDetail.openedAt} {formatDateTime(ticket.createdAt)}
-              </Text>
+        <View style={s.ticketHeroCard}>
+          <View style={s.heroHeader}>
+            <View style={s.heroAccent} />
+            <View style={s.titleRow}>
+              <View style={[s.priorityBar, { backgroundColor: priorityColor }]} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <View style={s.heroEyebrowRow}>
+                  <Text style={[s.ticketId, { borderColor: `${colors.primaryForeground}55` }]}>Ticket #{ticket.id}</Text>
+                  <View style={s.ticketOpenedAt} testID="ticket-opened-at">
+                    <Feather name="clock" size={12} color={`${colors.primaryForeground}CC`} />
+                    <Text style={s.ticketOpenedAtText} numberOfLines={1}>
+                      {t.ticketDetail.openedAt} {formatDateTime(ticket.createdAt)}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={s.title}>{ticket.title}</Text>
+              </View>
+              {canEditTicket && (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={t.ticketDetail.editTicket}
+                  testID="edit-ticket-button"
+                  onPress={() => setEditModal(true)}
+                  style={s.heroEditButton}
+                >
+                  <Feather name="edit-2" size={15} color={colors.primaryForeground} />
+                  <Text style={s.heroEditText}>{t.ticketDetail.editTicket}</Text>
+                </TouchableOpacity>
+              )}
             </View>
           </View>
-          {canEditTicket && (
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel={t.ticketDetail.editTicket}
-              testID="edit-ticket-button"
-              onPress={() => setEditModal(true)}
-              style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 8, borderWidth: 1, borderColor: colors.border, borderRadius: 10 }}
-            >
-              <Feather name="edit-2" size={16} color={colors.primary} />
-              <Text style={{ color: colors.primary, fontSize: 12, fontFamily: "Inter_600SemiBold" }}>{t.ticketDetail.editTicket}</Text>
-            </TouchableOpacity>
-          )}
-        </View>
 
-        <View style={s.primaryMetaCard} testID="ticket-primary-details">
-          <View style={s.metaGrid}>
-            {primaryMetaRows.map((item, index) => (
-              <View
-                key={item.label}
-                style={[
-                  s.metaTile,
-                  {
-                    borderLeftColor: [
-                      colors.primary,
-                      priorityColor,
-                      colors.accent,
-                      colors.warning,
-                    ][index % 4],
-                  },
-                ]}
+          <View style={s.primaryMetaCard} testID="ticket-primary-details">
+            <View style={s.heroControls}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={`${t.ticketDetail.status}: ${currentStatusLabel}`}
+                accessibilityState={{ expanded: fieldPicker === "status" }}
+                testID="ticket-status-picker"
+                onPress={() => setFieldPicker("status")}
+                style={s.heroFieldButton}
               >
-                <Text style={s.metaTileLabel}>{item.label}</Text>
-                <Text style={s.metaTileValue}>{item.value}</Text>
+                <Text style={s.heroFieldLabel}>{t.ticketDetail.status}</Text>
+                <View style={s.heroFieldValueRow}>
+                  <Text style={[s.heroFieldValue, { color: currentStatusColor }]}>
+                    {currentStatusLabel}
+                  </Text>
+                  <Feather name="chevron-down" size={15} color={colors.primary} />
+                </View>
+              </TouchableOpacity>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={`${t.ticketDetail.priority}: ${t.priority[ticket.priority] ?? ticket.priority}`}
+                accessibilityState={{ expanded: fieldPicker === "priority" }}
+                testID="ticket-priority-picker"
+                onPress={() => setFieldPicker("priority")}
+                style={[s.heroFieldButton, s.heroPriorityButton]}
+              >
+                <Text style={s.heroFieldLabel}>{t.ticketDetail.priority}</Text>
+                <View style={s.heroFieldValueRow}>
+                  <Text style={[s.heroFieldValue, { color: priorityColor }]}>
+                    {t.priority[ticket.priority] ?? ticket.priority}
+                  </Text>
+                  <Feather name="chevron-down" size={15} color={colors.primary} />
+                </View>
+              </TouchableOpacity>
+            </View>
+            {primaryMetaRows.length > 0 && (
+              <View style={s.heroMetadata}>
+                {primaryMetaRows.map((item, index) => (
+                  <View
+                    key={item.label}
+                    style={[
+                      s.heroMetaItem,
+                      index > 0 && s.heroMetaItemBorder,
+                      index === primaryMetaRows.length - 1 && s.heroMetaItemLast,
+                    ]}
+                  >
+                    <Text style={s.metaTileLabel}>{item.label}</Text>
+                    <Text style={s.metaTileValue} numberOfLines={2}>{item.value}</Text>
+                  </View>
+                ))}
               </View>
-            ))}
+            )}
           </View>
         </View>
 
@@ -1221,48 +1260,6 @@ export default function TicketDetailScreen() {
           </View>
         )}
 
-        <View style={s.section}>
-          <Text style={s.sectionTitle}>{t.ticketDetail.updateStatus}</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <View style={s.statusRow}>
-              {visibleStatuses.map((st) => (
-                <TouchableOpacity
-                  key={st.key}
-                  style={[s.statusBtn, ticket.status === st.key && s.statusBtnActive]}
-                  onPress={() => handleStatusChange(st.key)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: ticket.status === st.key }}
-                >
-                  <Text style={[s.statusBtnText, ticket.status === st.key && s.statusBtnTextActive]}>
-                    {st.label}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </ScrollView>
-          <Text style={[s.sectionTitle, { marginTop: 16 }]}>{t.ticketDetail.priority}</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <View style={s.statusRow}>
-              {(["low", "medium", "high", "urgent"] as const).map((priority) => {
-                const isActive = ticket.priority === priority;
-                return (
-                  <TouchableOpacity
-                    key={priority}
-                    style={[s.statusBtn, isActive && s.statusBtnActive]}
-                    onPress={() => handlePriorityChange(priority)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: isActive }}
-                  >
-                    <Text style={[s.statusBtnText, isActive && s.statusBtnTextActive]}>
-                      {t.priority[priority] ?? priority}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </ScrollView>
-        </View>
-
         {/* Admin: recurrence + clone actions */}
         {isAdmin && (
           <View style={[s.section, { flexDirection: "row", gap: 10 }]}>
@@ -1512,6 +1509,86 @@ export default function TicketDetailScreen() {
         </View>
 
       </KeyboardAwareScrollView>
+
+      <Modal
+        visible={fieldPicker !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setFieldPicker(null)}
+      >
+        <View style={s.fieldPickerOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            accessibilityRole="button"
+            accessibilityLabel={t.ticketDetail.recurrenceCancel}
+            onPress={() => setFieldPicker(null)}
+          />
+          <View style={s.fieldPickerSheet} testID="ticket-field-picker">
+            <View style={s.fieldPickerHeader}>
+              <View>
+                <Text style={s.fieldPickerEyebrow}>Ticket #{ticket.id}</Text>
+                <Text style={s.fieldPickerTitle}>
+                  {fieldPicker === "priority" ? t.ticketDetail.priority : t.ticketDetail.status}
+                </Text>
+              </View>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={t.ticketDetail.recurrenceCancel}
+                testID="close-ticket-field-picker"
+                onPress={() => setFieldPicker(null)}
+                style={s.fieldPickerClose}
+              >
+                <Feather name="x" size={18} color={colors.mutedForeground} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={s.fieldPickerOptions} keyboardShouldPersistTaps="handled">
+              {fieldPicker === "status"
+                ? visibleStatuses.map((status) => {
+                    const selected = ticket.status === status.key;
+                    return (
+                      <TouchableOpacity
+                        key={status.key}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        testID={`ticket-status-option-${status.key}`}
+                        onPress={() => {
+                          setFieldPicker(null);
+                          void handleStatusChange(status.key);
+                        }}
+                        style={[s.fieldPickerOption, selected && s.fieldPickerOptionSelected]}
+                      >
+                        <Text style={[s.fieldPickerOptionText, selected && s.fieldPickerOptionTextSelected]}>
+                          {status.label}
+                        </Text>
+                        {selected && <Feather name="check" size={17} color={colors.primary} />}
+                      </TouchableOpacity>
+                    );
+                  })
+                : (["low", "medium", "high", "urgent"] as const).map((priority) => {
+                    const selected = ticket.priority === priority;
+                    return (
+                      <TouchableOpacity
+                        key={priority}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        testID={`ticket-priority-option-${priority}`}
+                        onPress={() => {
+                          setFieldPicker(null);
+                          void handlePriorityChange(priority);
+                        }}
+                        style={[s.fieldPickerOption, selected && s.fieldPickerOptionSelected]}
+                      >
+                        <Text style={[s.fieldPickerOptionText, selected && s.fieldPickerOptionTextSelected]}>
+                          {t.priority[priority] ?? priority}
+                        </Text>
+                        {selected && <Feather name="check" size={17} color={colors.primary} />}
+                      </TouchableOpacity>
+                    );
+                  })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
 
       <TicketEditModal
         visible={editModal}
@@ -1770,28 +1847,42 @@ export default function TicketDetailScreen() {
 const styles = (colors: ReturnType<typeof useColors>) =>
   StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.background },
-    content: { padding: 14, gap: 12 },
+    content: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 24, gap: 12 },
     center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
     errorText: { fontSize: 16, color: colors.mutedForeground, fontFamily: "Inter_400Regular" },
     backBtn: { minHeight: 44, backgroundColor: colors.primary, paddingHorizontal: 20, paddingVertical: 10, borderRadius: radii.control },
     backBtnText: { color: colors.primaryForeground, fontFamily: "Inter_600SemiBold" },
     titleRow: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
     priorityBar: { width: 5, borderRadius: 3, alignSelf: "stretch", minHeight: 42 },
-    ticketId: { alignSelf: "flex-start", marginBottom: 5, paddingHorizontal: 9, paddingVertical: 4, borderRadius: radii.compact, borderWidth: 1, backgroundColor: colors.secondary, fontSize: 11, color: colors.secondaryForeground, fontFamily: "Inter_600SemiBold" },
-    title: { fontSize: 18, fontWeight: "700" as const, color: colors.foreground, fontFamily: "Inter_700Bold", lineHeight: 23 },
-    ticketOpenedAt: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 5 },
-    ticketOpenedAtText: { fontSize: 12, color: colors.mutedForeground, fontFamily: "Inter_500Medium" },
+    ticketId: { alignSelf: "flex-start", paddingHorizontal: 8, paddingVertical: 4, borderRadius: radii.compact, borderWidth: 1, backgroundColor: colors.primaryForeground + "18", fontSize: 10, color: colors.primaryForeground, fontFamily: "Inter_600SemiBold" },
+    title: { fontSize: 21, fontWeight: "700" as const, color: colors.primaryForeground, fontFamily: "Inter_700Bold", lineHeight: 25, letterSpacing: -0.3 },
+    ticketOpenedAt: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 5 },
+    ticketOpenedAtText: { flexShrink: 1, fontSize: 10, color: colors.primaryForeground + "D9", fontFamily: "Inter_500Medium" },
+    ticketHeroCard: { borderRadius: radii.card, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, overflow: "hidden" },
+    heroHeader: { backgroundColor: colors.primary, paddingHorizontal: 14, paddingBottom: 14 },
+    heroAccent: { height: 4, marginHorizontal: -14, marginBottom: 12, backgroundColor: colors.accent },
+    heroEyebrowRow: { flexDirection: "row", alignItems: "center", gap: 7, marginBottom: 8 },
+    heroEditButton: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 7, borderWidth: 1, borderColor: colors.primaryForeground + "66", borderRadius: radii.compact, backgroundColor: colors.primaryForeground + "18" },
+    heroEditText: { color: colors.primaryForeground, fontSize: 11, fontFamily: "Inter_600SemiBold" },
     metaCard: { backgroundColor: colors.card, borderRadius: radii.card, borderWidth: 1, borderColor: colors.border, overflow: "hidden" },
-    descriptionSection: { gap: 8 },
+    descriptionSection: { gap: 8, padding: 12, borderRadius: radii.card, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
     descriptionHeading: { flexDirection: "row", alignItems: "center", gap: 8 },
     descriptionIconWrap: { width: 30, height: 30, borderRadius: radii.compact + 2, alignItems: "center", justifyContent: "center", backgroundColor: colors.primary + "18" },
     headingAccent: { flex: 1, height: 1, marginLeft: 4, backgroundColor: colors.primary + "33" },
     descriptionTitle: { fontSize: 16, color: colors.foreground, fontFamily: "Inter_600SemiBold" },
-    primaryMetaCard: { backgroundColor: colors.card, borderRadius: radii.card, borderWidth: 1, borderColor: colors.border, overflow: "hidden" },
-    metaGrid: { flexDirection: "row", flexWrap: "wrap", gap: 7, padding: 9 },
-    metaTile: { width: "48%", paddingVertical: 9, paddingHorizontal: 10, gap: 3, borderLeftWidth: 3, borderRadius: radii.compact, backgroundColor: colors.secondary + "55" },
-    metaTileLabel: { fontSize: 11, color: colors.mutedForeground, fontFamily: "Inter_500Medium" },
-    metaTileValue: { fontSize: 13, color: colors.foreground, fontFamily: "Inter_600SemiBold" },
+    primaryMetaCard: { overflow: "hidden" },
+    heroControls: { flexDirection: "row", gap: 8, padding: 10, backgroundColor: colors.secondary },
+    heroFieldButton: { flex: 1, minWidth: 0, minHeight: 58, justifyContent: "center", paddingHorizontal: 10, paddingVertical: 8, borderRadius: radii.control, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
+    heroPriorityButton: { borderLeftWidth: 3, borderLeftColor: colors.warning },
+    heroFieldLabel: { fontSize: 9, color: colors.mutedForeground, fontFamily: "Inter_600SemiBold", textTransform: "uppercase", letterSpacing: 0.5 },
+    heroFieldValueRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4, marginTop: 4 },
+    heroFieldValue: { flex: 1, fontSize: 13, color: colors.foreground, fontFamily: "Inter_700Bold" },
+    heroMetadata: { flexDirection: "row", flexWrap: "wrap", alignItems: "stretch", paddingHorizontal: 7, paddingVertical: 8, backgroundColor: colors.card, borderTopWidth: 1, borderTopColor: colors.border },
+    heroMetaItem: { flexGrow: 1, flexBasis: 75, minWidth: 72, paddingHorizontal: 7, paddingVertical: 3 },
+    heroMetaItemBorder: { borderLeftWidth: 1, borderLeftColor: colors.border },
+    heroMetaItemLast: { flexGrow: 1.2 },
+    metaTileLabel: { fontSize: 10, color: colors.mutedForeground, fontFamily: "Inter_500Medium" },
+    metaTileValue: { marginTop: 2, fontSize: 11, color: colors.foreground, fontFamily: "Inter_600SemiBold" },
     additionalDetailsSection: { gap: 4 },
     additionalDetailsToggle: { minHeight: 40, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 8 },
     additionalDetailsToggleText: { fontSize: 13, color: colors.primary, fontFamily: "Inter_600SemiBold" },
@@ -1840,6 +1931,21 @@ const styles = (colors: ReturnType<typeof useColors>) =>
     statusBtnActive: { backgroundColor: colors.primary, borderColor: colors.primary },
     statusBtnText: { fontSize: 13, color: colors.mutedForeground, fontFamily: "Inter_500Medium" },
     statusBtnTextActive: { color: colors.primaryForeground },
+    fieldPickerOverlay: { flex: 1, justifyContent: "flex-end", backgroundColor: colors.primary + "44" },
+    fieldPickerSheet: {
+      maxHeight: "72%", paddingTop: 8, paddingBottom: 20, paddingHorizontal: 18,
+      borderTopLeftRadius: radii.prominent, borderTopRightRadius: radii.prominent,
+      backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border,
+    },
+    fieldPickerHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
+    fieldPickerEyebrow: { fontSize: 9, color: colors.primary, fontFamily: "Inter_700Bold", textTransform: "uppercase", letterSpacing: 0.7 },
+    fieldPickerTitle: { marginTop: 3, fontSize: 19, color: colors.foreground, fontFamily: "Inter_700Bold" },
+    fieldPickerClose: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
+    fieldPickerOptions: { marginTop: 8 },
+    fieldPickerOption: { minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
+    fieldPickerOptionSelected: { backgroundColor: colors.secondary, borderRadius: radii.compact },
+    fieldPickerOptionText: { fontSize: 15, color: colors.foreground, fontFamily: "Inter_500Medium" },
+    fieldPickerOptionTextSelected: { color: colors.primary, fontFamily: "Inter_700Bold" },
     commentCard: { backgroundColor: colors.card, borderRadius: radii.card, padding: 12, borderWidth: 1, borderColor: colors.border },
     resolutionCommentCard: { backgroundColor: colors.success + "12", borderColor: colors.success + "55" },
     resolutionCommentHeader: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 5 },
@@ -1853,7 +1959,7 @@ const styles = (colors: ReturnType<typeof useColors>) =>
     commentText: { fontSize: 13, color: colors.foreground, lineHeight: 18, fontFamily: "Inter_400Regular" },
     commentInputWrap: { flexDirection: "row", gap: 10, alignItems: "flex-end" },
     commentInput: {
-      flex: 1, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border,
+      flex: 1, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.primary + "55",
       borderRadius: radii.card, paddingHorizontal: 14, paddingVertical: 10,
       fontSize: 14, color: colors.foreground, minHeight: 48, maxHeight: 120, fontFamily: "Inter_400Regular",
     },

@@ -347,6 +347,33 @@ describe("mobile ticket detail client and assignee", () => {
     expect(host.querySelector('[data-testid="ticket-additional-details"]')).toBeNull();
   });
 
+  it("updates status and priority from the compact ticket header", async () => {
+    mocks.responses["/settings/ticket-statuses"] = [
+      { id: 1, organizationId: 5, key: "open", label: "Aperto", color: null, sortOrder: 0, isDefault: true, isClosed: false, createdAt: "2026-10-24T10:00:00.000Z" },
+      { id: 2, organizationId: 5, key: "in_progress", label: "In lavorazione", color: null, sortOrder: 1, isDefault: false, isClosed: false, createdAt: "2026-10-24T10:00:00.000Z" },
+    ];
+    await renderScreen();
+
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="ticket-status-picker"]')?.click();
+    });
+    expect(host.querySelector('[data-testid="ticket-field-picker"]')).not.toBeNull();
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="ticket-status-option-in_progress"]')?.click();
+      await Promise.resolve();
+    });
+    expect(mocks.apiPatch).toHaveBeenCalledWith("/tickets/9", { status: "in_progress" });
+
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="ticket-priority-picker"]')?.click();
+    });
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="ticket-priority-option-high"]')?.click();
+      await Promise.resolve();
+    });
+    expect(mocks.apiPatch).toHaveBeenCalledWith("/tickets/9", { priority: "high" });
+  });
+
   it.each([
     { lang: "it" as const, label: translations.it.ticketDetail.resolvedHow },
     { lang: "en" as const, label: translations.en.ticketDetail.resolvedHow },
