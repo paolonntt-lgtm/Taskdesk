@@ -820,16 +820,16 @@ export default function TicketDetailScreen() {
         <View pointerEvents="none" style={s.screenGlowTop} />
         <View pointerEvents="none" style={s.screenGlowSide} />
         <View style={s.ticketHeroCard}>
-          <View style={s.heroHeader}>
+          <View style={s.heroHeader} testID="ticket-hero-header">
             <View style={s.heroAccent}>
               <View style={s.heroAccentPrimary} />
               <View style={s.heroAccentSecondary} />
             </View>
-            <View style={s.heroEyebrowRow}>
-              <Text style={[s.ticketId, { borderColor: `${colors.primaryForeground}55` }]}>Ticket #{ticket.id}</Text>
+            <View style={s.heroEyebrowRow} testID="ticket-header-details">
+              <Text style={s.ticketId} testID="ticket-id">Ticket #{ticket.id}</Text>
               <View style={s.ticketOpenedAt} testID="ticket-opened-at">
-                <Feather name="clock" size={12} color={`${colors.primaryForeground}CC`} />
-                <Text style={s.ticketOpenedAtText} numberOfLines={1}>
+                <Feather name="clock" size={12} color={colors.primary} />
+                <Text style={s.ticketOpenedAtText} numberOfLines={2} testID="ticket-opened-at-text">
                   {t.ticketDetail.openedAt} {formatDateTime(ticket.createdAt)}
                 </Text>
               </View>
@@ -841,12 +841,12 @@ export default function TicketDetailScreen() {
                   onPress={() => setEditModal(true)}
                   style={s.heroEditButton}
                 >
-                  <Feather name="edit-2" size={15} color={colors.primaryForeground} />
-                  <Text style={s.heroEditText}>{t.ticketDetail.editActionShort}</Text>
+                  <Feather name="edit-2" size={15} color={colors.primary} />
+                  <Text style={s.heroEditText} testID="edit-ticket-label">{t.ticketDetail.editActionShort}</Text>
                 </TouchableOpacity>
               )}
             </View>
-            <Text style={s.title}>{ticket.title}</Text>
+            <Text style={s.title} testID="ticket-title">{ticket.title}</Text>
           </View>
 
           <View style={s.primaryMetaCard} testID="ticket-primary-details">
@@ -866,12 +866,12 @@ export default function TicketDetailScreen() {
                   size={14}
                   color={currentStatusColor}
                 />
-                  <Text style={[s.heroFieldValue, { color: currentStatusColor }]}>
+                  <Text style={s.heroFieldValue} numberOfLines={2} testID="ticket-status-value">
                     {currentStatusLabel}
                   </Text>
                   <Feather name="chevron-down" size={15} color={colors.primary} />
                 </View>
-              <Text style={s.heroFieldHint}>{t.ticketDetail.statusPermissionHint}</Text>
+              <Text style={s.heroFieldHint} numberOfLines={2}>{t.ticketDetail.statusPermissionHint}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 accessibilityRole="button"
@@ -879,31 +879,33 @@ export default function TicketDetailScreen() {
                 accessibilityState={{ expanded: fieldPicker === "priority" }}
                 testID="ticket-priority-picker"
                 onPress={() => setFieldPicker("priority")}
-                style={[s.heroFieldButton, s.heroPriorityButton]}
+                style={[s.heroFieldButton, s.heroPriorityButton, { borderLeftColor: priorityColor }]}
               >
                 <Text style={s.heroFieldLabel}>{t.ticketDetail.priorityFieldCaption}</Text>
                 <View style={s.heroFieldValueRow}>
-                  <Text style={[s.heroFieldValue, { color: priorityColor }]}>
+                  <Text style={s.heroFieldValue} numberOfLines={2} testID="ticket-priority-value">
                     {t.priority[ticket.priority] ?? ticket.priority}
                   </Text>
                   <Feather name="chevron-down" size={15} color={colors.primary} />
                 </View>
-                <Text style={s.heroFieldHint}>{t.ticketDetail.priorityCurrentHint}</Text>
+                <Text style={s.heroFieldHint} numberOfLines={2}>{t.ticketDetail.priorityCurrentHint}</Text>
               </TouchableOpacity>
             </View>
             {primaryMetaRows.length > 0 && (
-              <View style={s.heroMetadata}>
+              <View style={s.heroMetadata} testID="ticket-primary-metadata">
                 {primaryMetaRows.map((item, index) => (
                   <View
                     key={item.label}
                     style={[
                       s.heroMetaItem,
+                      primaryMetaRows.length === 1 && s.heroMetaItemSingle,
+                      primaryMetaRows.length === 3 && index === 2 && s.heroMetaItemWide,
                       index > 0 && s.heroMetaItemBorder,
-                      index === primaryMetaRows.length - 1 && s.heroMetaItemLast,
                     ]}
+                    testID={`ticket-primary-meta-${index}`}
                   >
                     <Text style={s.metaTileLabel}>{item.label}</Text>
-                    <Text style={s.metaTileValue} numberOfLines={2}>{item.value}</Text>
+                    <Text style={s.metaTileValue}>{item.value}</Text>
                   </View>
                 ))}
               </View>
@@ -2008,18 +2010,18 @@ const styles = (colors: ReturnType<typeof useColors>) =>
     backBtnText: { color: colors.primaryForeground, fontFamily: "Inter_600SemiBold" },
     titleRow: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
     priorityBar: { width: 5, borderRadius: 3, alignSelf: "stretch", minHeight: 42 },
-    ticketId: { flexShrink: 0, alignSelf: "flex-start", paddingHorizontal: 8, paddingVertical: 4, borderRadius: radii.compact, borderWidth: 1, backgroundColor: colors.primaryForeground + "18", fontSize: 10, color: colors.primaryForeground, fontFamily: "Inter_600SemiBold", textTransform: "uppercase" },
+    ticketId: { flexShrink: 0, alignSelf: "flex-start", paddingHorizontal: 8, paddingVertical: 4, borderRadius: radii.compact, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, fontSize: 10, color: colors.foreground, fontFamily: "Inter_600SemiBold", textTransform: "uppercase" },
     title: { fontSize: 21, fontWeight: "700" as const, color: colors.primaryForeground, fontFamily: "Inter_700Bold", lineHeight: 23, letterSpacing: -0.5, textTransform: "uppercase" },
-    ticketOpenedAt: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 4 },
-    ticketOpenedAtText: { flexShrink: 1, fontSize: 9, color: colors.primaryForeground + "D9", fontFamily: "Inter_500Medium" },
+    ticketOpenedAt: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 7, paddingVertical: 5, borderRadius: radii.compact, backgroundColor: colors.card },
+    ticketOpenedAtText: { flex: 1, minWidth: 0, flexShrink: 1, fontSize: 10, color: colors.foreground, fontFamily: "Inter_500Medium" },
     ticketHeroCard: { borderRadius: radii.card, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, overflow: "hidden" },
     heroHeader: { backgroundColor: colors.primary, paddingHorizontal: 14, paddingBottom: 12 },
     heroAccent: { height: 4, flexDirection: "row", marginHorizontal: -14, marginBottom: 10, overflow: "hidden" },
     heroAccentPrimary: { width: "62%", backgroundColor: colors.primaryForeground + "CC" },
     heroAccentSecondary: { flex: 1, backgroundColor: colors.accent },
-    heroEyebrowRow: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8 },
-    heroEditButton: { flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 4, paddingVertical: 4 },
-    heroEditText: { color: colors.primaryForeground, fontSize: 10, fontFamily: "Inter_600SemiBold" },
+    heroEyebrowRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, marginBottom: 8 },
+    heroEditButton: { flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 6, borderRadius: radii.compact, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
+    heroEditText: { color: colors.foreground, fontSize: 11, fontFamily: "Inter_600SemiBold" },
     metaCard: { backgroundColor: colors.card, borderRadius: radii.card, borderWidth: 1, borderColor: colors.border, overflow: "hidden" },
     descriptionSection: { gap: 7, paddingHorizontal: 1, paddingTop: 2, paddingBottom: 1 },
     descriptionHeading: { flexDirection: "row", alignItems: "center", gap: 8 },
@@ -2032,14 +2034,15 @@ const styles = (colors: ReturnType<typeof useColors>) =>
     heroPriorityButton: { borderLeftWidth: 3, borderLeftColor: colors.warning },
     heroFieldLabel: { fontSize: 9, color: colors.mutedForeground, fontFamily: "Inter_600SemiBold", textTransform: "uppercase", letterSpacing: 0.5 },
     heroFieldValueRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4, marginTop: 4 },
-    heroFieldValue: { flex: 1, fontSize: 13, color: colors.foreground, fontFamily: "Inter_700Bold" },
-    heroFieldHint: { marginTop: 2, fontSize: 8, color: colors.mutedForeground, fontFamily: "Inter_400Regular" },
-    heroMetadata: { flexDirection: "row", flexWrap: "nowrap", alignItems: "stretch", paddingHorizontal: 6, paddingVertical: 7, backgroundColor: colors.secondary, borderTopWidth: 1, borderTopColor: colors.border },
-    heroMetaItem: { flexGrow: 1, flexBasis: 0, minWidth: 0, paddingHorizontal: 7, paddingVertical: 3 },
+    heroFieldValue: { flex: 1, minWidth: 0, flexShrink: 1, fontSize: 13, color: colors.foreground, fontFamily: "Inter_700Bold" },
+    heroFieldHint: { marginTop: 2, fontSize: 9, lineHeight: 12, color: colors.mutedForeground, fontFamily: "Inter_400Regular" },
+    heroMetadata: { flexDirection: "row", flexWrap: "wrap", alignItems: "stretch", paddingHorizontal: 6, paddingVertical: 7, backgroundColor: colors.secondary, borderTopWidth: 1, borderTopColor: colors.border },
+    heroMetaItem: { flexGrow: 0, flexBasis: "50%", minWidth: 0, paddingHorizontal: 7, paddingVertical: 3 },
+    heroMetaItemSingle: { flexBasis: "100%" },
+    heroMetaItemWide: { flexBasis: "100%" },
     heroMetaItemBorder: { borderLeftWidth: 1, borderLeftColor: colors.border },
-    heroMetaItemLast: { flexGrow: 1.2 },
-    metaTileLabel: { fontSize: 9, color: colors.mutedForeground, fontFamily: "Inter_500Medium" },
-    metaTileValue: { marginTop: 2, fontSize: 10, color: colors.foreground, fontFamily: "Inter_600SemiBold" },
+    metaTileLabel: { flexShrink: 1, fontSize: 9, color: colors.mutedForeground, fontFamily: "Inter_500Medium" },
+    metaTileValue: { flexShrink: 1, marginTop: 2, fontSize: 10, color: colors.foreground, fontFamily: "Inter_600SemiBold" },
     additionalDetailsSection: { gap: 4, paddingVertical: 3, borderTopWidth: 1, borderTopColor: colors.border, borderBottomWidth: 1, borderBottomColor: colors.border },
     additionalDetailsToggle: { minHeight: 28, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 1 },
     additionalMetaScroll: { flex: 1 },

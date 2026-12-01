@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   responses: {} as Record<string, unknown>,
   activity: [] as Array<Record<string, any>>,
   lang: "it" as "it" | "en",
+  theme: "light" as "light" | "dark",
   apiGet: vi.fn(),
   apiPatch: vi.fn(),
   apiPost: vi.fn(),
@@ -30,6 +31,24 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+function styleFor(testId: string): Record<string, string | number> {
+  const element = document.querySelector(`[data-testid="${testId}"]`);
+  const style = element?.getAttribute("data-rn-style");
+  return style ? JSON.parse(style) : {};
+}
+
+function contrastRatio(foreground: string, background: string): number {
+  const luminance = (hex: string) => {
+    const channels = hex.match(/[a-f\d]{2}/gi)?.map((channel) => parseInt(channel, 16) / 255) ?? [];
+    const [red, green, blue] = channels.map((channel) =>
+      channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
+    );
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  };
+  const values = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+  return (values[0] + 0.05) / (values[1] + 0.05);
+}
+
 vi.mock("react-native", async () => {
   const ReactModule = await import("react");
   const element = ReactModule.createElement;
@@ -42,14 +61,23 @@ vi.mock("react-native", async () => {
         accessibilityState,
         onPress,
         onChangeText,
-        style: _style,
+        style,
         contentContainerStyle: _contentContainerStyle,
         testID,
         ...rest
       } = props;
+      const flattenedStyle = (Array.isArray(style) ? style.flat(Infinity) : [style])
+        .filter(Boolean)
+        .reduce((result: Record<string, unknown>, item: Record<string, unknown>) => ({
+          ...result,
+          ...item,
+        }), {});
       return element(tag, {
         ...rest,
         ...(testID ? { "data-testid": testID } : {}),
+        ...(Object.keys(flattenedStyle).length > 0
+          ? { "data-rn-style": JSON.stringify(flattenedStyle) }
+          : {}),
         ...(accessibilityLabel ? { "aria-label": accessibilityLabel } : {}),
         ...(accessibilityRole ? { role: accessibilityRole } : {}),
         ...(accessibilityState?.selected != null ? { "aria-selected": accessibilityState.selected } : {}),
@@ -94,9 +122,15 @@ vi.mock("react-native-keyboard-controller", () => ({
     React.createElement("div", props, children),
 }));
 vi.mock("@/components/TicketEditModal", () => ({ TicketEditModal: () => null }));
-vi.mock("@/hooks/useColors", () => ({
-  useColors: () => new Proxy({}, { get: () => "#222222" }),
-}));
+vi.mock("@/hooks/useColors", async () => {
+  const colorTokens = (await import("../constants/colors")).default;
+  return {
+    useColors: () => ({
+      ...(mocks.theme === "dark" ? colorTokens.dark : colorTokens.light),
+      radius: colorTokens.radius,
+    }),
+  };
+});
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ user: mocks.user }),
 }));
@@ -216,6 +250,7 @@ describe("mobile ticket detail client and assignee", () => {
     };
     mocks.activity = [];
     mocks.lang = "it";
+    mocks.theme = "light";
     mocks.apiGet.mockReset().mockImplementation(async (path: string) => mocks.responses[path]);
     mocks.apiPatch.mockReset().mockResolvedValue({});
     mocks.apiPost.mockReset().mockResolvedValue({});
@@ -395,6 +430,75 @@ describe("mobile ticket detail client and assignee", () => {
     });
     expect(mocks.apiPatch).toHaveBeenCalledWith("/tickets/9", { priority: "high" });
   });
+
+  it.each([
+    { theme: "light" as const, lang: "it" as const, deadlinePhrase: "In scadenza il" },
+    { theme: "light" as const, lang: "en" as const, deadlinePhrase: "Due soon:" },
+    { theme: "dark" as const, lang: "it" as const, deadlinePhrase: "In scadenza il" },
+    { theme: "dark" as const, lang: "en" as const, deadlinePhrase: "Due soon:" },
+  ])(
+    "keeps a long ticket readable in the $lang language and $theme theme",
+    async ({ theme, lang, deadlinePhrase }) => {
+      mocks.theme = theme;
+      mocks.lang = lang;
+      mocks.responses["/tickets/9"] = {
+        ...ticketResponse(),
+        title: "Review the full service contract and confirm the updated support arrangements",
+        description: "Review the complete service contract. ".repeat(8),
+        category: "Technical support and service contract review",
+        location: "North building, second floor, customer service desk",
+        dueAt: "2099-11-15T15:26:00.000Z",
+      };
+      await renderScreen();
+
+      expect(host.querySelector('[data-testid="ticket-title"]')?.textContent).toBe(
+        "Review the full service contract and confirm the updated support arrangements",
+      );
+      expect(host.querySelector('[data-testid="ticket-description-card"]')?.textContent)
+        .toBe("Review the complete service contract. ".repeat(8));
+
+      const headerBackground = styleFor("ticket-hero-header").backgroundColor as string;
+      const titleColor = styleFor("ticket-title").color as string;
+      expect(contrastRatio(titleColor, headerBackground)).toBeGreaterThanOrEqual(3);
+
+      const ticketIdStyle = styleFor("ticket-id");
+      expect(contrastRatio(
+        ticketIdStyle.color as string,
+        ticketIdStyle.backgroundColor as string,
+      )).toBeGreaterThanOrEqual(4.5);
+
+      const openedAtStyle = styleFor("ticket-opened-at-text");
+      const openedAtBackground = styleFor("ticket-opened-at").backgroundColor as string;
+      expect(contrastRatio(openedAtStyle.color as string, openedAtBackground)).toBeGreaterThanOrEqual(4.5);
+      expect(host.querySelector('[data-testid="ticket-opened-at-text"]')?.getAttribute("numberOfLines"))
+        .toBe("2");
+
+      const editStyle = styleFor("edit-ticket-label");
+      const editBackground = styleFor("edit-ticket-button").backgroundColor as string;
+      expect(contrastRatio(editStyle.color as string, editBackground)).toBeGreaterThanOrEqual(4.5);
+
+      for (const [valueId, buttonId] of [
+        ["ticket-status-value", "ticket-status-picker"],
+        ["ticket-priority-value", "ticket-priority-picker"],
+      ]) {
+        const valueStyle = styleFor(valueId);
+        const buttonBackground = styleFor(buttonId).backgroundColor as string;
+        expect(contrastRatio(valueStyle.color as string, buttonBackground)).toBeGreaterThanOrEqual(4.5);
+        expect(valueStyle.minWidth).toBe(0);
+        expect(valueStyle.flexShrink).toBe(1);
+      }
+
+      expect(styleFor("ticket-header-details").flexWrap).toBe("wrap");
+      expect(styleFor("ticket-primary-metadata").flexWrap).toBe("wrap");
+      expect(styleFor("ticket-primary-meta-2").flexBasis).toBe("100%");
+      expect(host.querySelector('[data-testid="ticket-primary-meta-2"]')?.textContent)
+        .toContain(deadlinePhrase);
+
+      await expandAdditionalDetails();
+      expect(host.querySelector('[data-testid="ticket-additional-details"]')?.textContent)
+        .toContain("Studio Paolo");
+    },
+  );
 
   it("opens resolution confirmation for a closed status and saves the selected status, note, and worked time", async () => {
     mocks.responses["/settings/ticket-statuses"] = ticketStatusesWithMultipleClosedOptions();
