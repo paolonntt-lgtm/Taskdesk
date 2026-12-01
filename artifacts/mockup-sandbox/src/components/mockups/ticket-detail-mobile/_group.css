@@ -1,0 +1,17 @@
+.ticket-detail-mobile-current {
+  width: 100%;
+  height: 100vh;
+  min-height: 720px;
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+  background: #eef4fb;
+}
+
+.ticket-detail-mobile-current img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: top center;
+}

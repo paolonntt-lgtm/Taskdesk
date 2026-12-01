@@ -13,6 +13,7 @@
 - [Mobile bottom navigation](mobile-bottom-navigation.md) — Use one bottom row, keep Profile and unread-notification bell in the header, and omit New from the bar.
 - [Mobile push notification routing](mobile-push-notification-routing.md) — Handle both live and cold-start notification taps, wait for authentication, and clear handled responses.
 - [TaskDesk mobile visual character](taskdesk-mobile-visual-character.md) — Keep blue as the lead accent, with clear color and graphic details throughout every mobile section.
+- [Mobile redesign approval sequence](mobile-redesign-approval.md) — Show a Canvas preview and get approval before changing the working mobile screen.
 - [OpenAPI client generation compatibility](openapi-codegen-compatibility.md) — Current Orval output expects Zod 4 and DOM iterable types; keep generator and package/compiler settings aligned.
 - [Web analytics instrumentation](analytics-instrumentation.md) — Use safe Umami wrappers for meaningful web events; Replit handles pageviews and mobile is not collected.
 - [Shared DB project refresh](db-project-reference-refresh.md) — Rebuild shared database declarations after schema changes before checking dependent services.
