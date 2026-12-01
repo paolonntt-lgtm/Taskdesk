@@ -1,11 +1,10 @@
 import { Router, type IRouter } from "express";
 import { eq, inArray, and, sql, isNull } from "drizzle-orm";
-import { db, ticketCommentsTable, ticketsTable, usersTable, ticketActivityLogsTable, commentReactionsTable, inboundEmailChannelsTable, ticketAttachmentsTable, groupsTable, groupMembersTable } from "@workspace/db";
+import { db, ticketCommentsTable, ticketsTable, usersTable, ticketActivityLogsTable, commentReactionsTable, inboundEmailChannelsTable, ticketAttachmentsTable } from "@workspace/db";
 import { logger } from "../lib/logger";
 import { requireAuth } from "../middlewares/auth";
 import { AddTicketCommentBody, UpdateTicketCommentBody } from "@workspace/api-zod";
-import { createNotificationsForSubscribers, createNotificationForUser, subscribeUserToTicket } from "../lib/notifications";
-import type { NotificationContent } from "../lib/notificationText";
+import { createNotificationsForSubscribers, createNotificationForUser, notifyTicketMentions, subscribeUserToTicket } from "../lib/notifications";
 import { sendEmailForOrg, buildTicketReplyEmail } from "../lib/email";
 import { appBaseUrl } from "../lib/appUrl";
 import { ObjectStorageService } from "../lib/objectStorage";
@@ -45,11 +44,6 @@ async function getOrgInboundEmail(orgId: number | null, inboundChannelId?: numbe
   } catch { /* ignore */ }
 
   return null;
-}
-
-function extractMentionedNames(text: string): string[] {
-  const matches = text.matchAll(/@\[([^\]]+)\]/g);
-  return [...matches].map((m) => m[1]);
 }
 
 async function getReactionsForComments(commentIds: number[], currentUserId: number) {
@@ -292,88 +286,18 @@ router.post("/tickets/:id/comments", requireAuth, async (req, res): Promise<void
     await subscribeUserToTicket(ticket.createdBy, id, ticket.organizationId);
   }
 
-  // Notify directly mentioned users and members of mentioned groups.
-  const mentionedNames = [...new Set(extractMentionedNames(parsed.data.commentText))];
-  const mentionedIds = new Set<number>();
   const organizationId = ticket.organizationId;
   const ticketNumber = ticket.ticketNumber ?? ticket.id;
-  if (mentionedNames.length > 0 && organizationId != null) {
-    const [orgUsers, groupMembers] = await Promise.all([
-      db
-        .select({ id: usersTable.id, name: usersTable.name })
-        .from(usersTable)
-        .where(and(
-          inArray(usersTable.id, ticket.visibility === "admins"
-            ? currentUser.workspaceAdminMemberIds ?? []
-            : currentUser.workspaceMemberIds ?? []),
-          eq(usersTable.isActive, true),
-        )),
-      db
-        .select({
-          userId: groupMembersTable.userId,
-          groupName: groupsTable.name,
-        })
-        .from(groupMembersTable)
-        .innerJoin(groupsTable, eq(groupsTable.id, groupMembersTable.groupId))
-        .innerJoin(usersTable, eq(usersTable.id, groupMembersTable.userId))
-        .where(and(
-          eq(groupsTable.organizationId, organizationId),
-          inArray(groupsTable.name, mentionedNames),
-          inArray(usersTable.id, ticket.visibility === "admins"
-            ? currentUser.workspaceAdminMemberIds ?? []
-            : currentUser.workspaceMemberIds ?? []),
-          eq(usersTable.isActive, true),
-        )),
-    ]);
-
-    const notificationTextByUser = new Map<number, NotificationContent>();
-    for (const mentionedName of mentionedNames) {
-      for (const mentioned of orgUsers.filter((user) => user.name === mentionedName)) {
-        if (mentioned.id !== currentUser.id) {
-          notificationTextByUser.set(
-            mentioned.id,
-            {
-              key: "ticket_mentioned",
-              actorName: currentUser.name,
-              ticketNumber,
-              ticketTitle: ticket.title,
-            },
-          );
-        }
-      }
-
-      for (const member of groupMembers) {
-        if (
-          member.groupName === mentionedName &&
-          member.userId !== currentUser.id &&
-          !notificationTextByUser.has(member.userId)
-        ) {
-          notificationTextByUser.set(
-            member.userId,
-            {
-              key: "group_mentioned",
-              actorName: currentUser.name,
-              groupName: mentionedName,
-              ticketNumber,
-              ticketTitle: ticket.title,
-            },
-          );
-        }
-      }
-    }
-
-    for (const [mentionedId, notificationText] of notificationTextByUser) {
-      mentionedIds.add(mentionedId);
-      await subscribeUserToTicket(mentionedId, id, organizationId);
-      await createNotificationForUser(
-        mentionedId,
-        id,
-        notificationText,
-        "ticket_commented",
-        organizationId,
-      );
-    }
-  }
+  const mentionedIds = organizationId == null ? [] : await notifyTicketMentions({
+    ticketId: id,
+    organizationId,
+    ticketVisibility: ticket.visibility,
+    ticketNumber,
+    ticketTitle: ticket.title,
+    actorId: currentUser.id,
+    actorName: currentUser.name,
+    text: parsed.data.commentText,
+  });
 
   // Persist in-app notifications before returning the new comment.
   await createNotificationsForSubscribers(
@@ -387,7 +311,7 @@ router.post("/tickets/:id/comments", requireAuth, async (req, res): Promise<void
     currentUser.id,
     "ticket_commented",
     organizationId,
-    [...mentionedIds],
+    mentionedIds,
   );
 
   const { passwordHash: _, ...safeUser } = currentUser;

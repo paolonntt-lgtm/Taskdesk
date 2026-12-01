@@ -11,6 +11,7 @@ import { radii } from "@/constants/colors";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { canEditTicketTracking } from "@/utils/ticketDetailRules";
+import { MentionTextInput } from "@/components/MentionTextInput";
 
 type ClientOption = { id: number; name: string; alias?: string | null };
 type CollaboratorOption = { id: number; name: string; isActive?: boolean };
@@ -60,14 +61,14 @@ export function TicketEditModal({
     enabled: visible && isAdmin && clientsEnabled,
   });
   const collaboratorsQuery = useQuery({
-    queryKey: ["users"],
+    queryKey: ["ticket-mention-users", user?.organizationId],
     queryFn: () => apiGet<CollaboratorOption[]>("/users"),
-    enabled: visible && isAdmin,
+    enabled: visible,
   });
   const groupsQuery = useQuery({
-    queryKey: ["ticket-assignment-groups"],
+    queryKey: ["ticket-mention-groups", user?.organizationId],
     queryFn: () => apiGet<{ value: string[] }>("/settings/groups"),
-    enabled: visible && isAdmin,
+    enabled: visible,
   });
   const [title, setTitle] = useState(ticket.title);
   const [description, setDescription] = useState(ticket.description);
@@ -205,7 +206,28 @@ export function TicketEditModal({
           <Text style={[styles.label, { color: colors.foreground }]}>{t.newTicket.titleField}</Text>
           <TextInput value={title} onChangeText={setTitle} maxLength={120} style={fieldStyle} />
           <Text style={[styles.label, { color: colors.foreground }]}>{t.ticketDetail.description}</Text>
-          <TextInput value={description} onChangeText={setDescription} multiline textAlignVertical="top" style={[fieldStyle, styles.multiline]} />
+          <MentionTextInput
+            testID="edit-ticket-description"
+            value={description}
+            onChangeText={setDescription}
+            options={[
+              ...(collaboratorsQuery.data ?? []).map((collaborator) => ({
+                kind: "user" as const,
+                id: collaborator.id,
+                name: collaborator.name,
+                isActive: collaborator.isActive,
+              })),
+              ...groups.map((name) => ({ kind: "group" as const, name })),
+            ]}
+            loading={collaboratorsQuery.isLoading || groupsQuery.isLoading}
+            multiline
+            textAlignVertical="top"
+            style={[fieldStyle, styles.multiline]}
+            hint={t.ticketDetail.mentionHint}
+            loadingLabel={t.ticketDetail.mentionLoading}
+            noResultsLabel={t.ticketDetail.mentionNoResults}
+            groupLabel={t.ticketDetail.groupLabel}
+          />
           <Text style={[styles.label, { color: colors.foreground }]}>{t.ticketDetail.category}</Text>
           <TextInput value={category} onChangeText={setCategory} style={fieldStyle} />
           <Text style={[styles.label, { color: colors.foreground }]}>{t.ticketDetail.location}</Text>

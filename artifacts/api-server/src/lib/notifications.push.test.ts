@@ -211,6 +211,90 @@ describe("push notification localization", () => {
     expect(inAppTextByUser.get(22)).toBe(pushMessages[1].body);
   });
 
+  it.each([
+    {
+      kind: "direct",
+      content: {
+        key: "ticket_mentioned" as const,
+        actorName: "Alex",
+        ticketNumber: 42,
+        ticketTitle: "Printer offline",
+      },
+      expectedBody: 'Alex mentioned you in ticket #42: "Printer offline"',
+    },
+    {
+      kind: "group",
+      content: {
+        key: "group_mentioned" as const,
+        actorName: "Alex",
+        groupName: "Support",
+        ticketNumber: 42,
+        ticketTitle: "Printer offline",
+      },
+      expectedBody: 'Alex mentioned the group "Support" in ticket #42: "Printer offline"',
+    },
+  ])("uses localized $kind mention text in ticket pushes", async ({ content, expectedBody }) => {
+    const selectResults: unknown[][] = [
+      [{
+        visibility: "organization",
+        organizationId: 5,
+        createdBy: 99,
+        assignedTo: null,
+        assignedToGroup: null,
+      }],
+      [{ shared: false }],
+      [{ userId: 11 }],
+      [{ id: 11, role: "user" }],
+      [{
+        id: 11,
+        name: "Jamie",
+        email: null,
+        expoPushToken: "mention-push-token",
+        preferredLanguage: "en",
+      }],
+      [],
+    ];
+    mocks.db.select.mockImplementation(() => {
+      const result = selectResults.shift() ?? [];
+      const query: any = {
+        from: () => query,
+        innerJoin: () => query,
+        where: () => query,
+        limit: () => query,
+        then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
+          Promise.resolve(result).then(resolve, reject),
+      };
+      return query;
+    });
+
+    await createNotificationsForSubscribers(
+      42,
+      content,
+      99,
+      "ticket_commented",
+      5,
+    );
+
+    await vi.waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(1));
+    const [, request] = mocks.fetch.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(request.body as string)).toEqual([{
+      to: "mention-push-token",
+      sound: "default",
+      title: "TaskDesk",
+      body: expectedBody,
+      data: { ticketId: 42 },
+    }]);
+    expect(mocks.insertedNotifications[0]).toEqual([
+      expect.objectContaining({
+        userId: 11,
+        organizationId: 5,
+        ticketId: 42,
+        type: "ticket_commented",
+        notificationText: expectedBody,
+      }),
+    ]);
+  });
+
   it("logs per-ticket Expo errors without logging push tokens or message text", async () => {
     mocks.fetch.mockResolvedValue({
       ok: true,

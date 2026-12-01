@@ -250,6 +250,110 @@ export async function subscribeUserToTicket(
     .onConflictDoNothing();
 }
 
+function extractMentionedNames(text: string): string[] {
+  return [...new Set([...text.matchAll(/@\[((?:[^\]])+)\]/g)].map((match) => match[1].trim()).filter(Boolean))];
+}
+
+export async function notifyTicketMentions({
+  ticketId,
+  organizationId,
+  ticketVisibility,
+  ticketNumber,
+  ticketTitle,
+  actorId,
+  actorName,
+  text,
+  previousText = "",
+}: {
+  ticketId: number;
+  organizationId: number;
+  ticketVisibility: string | null;
+  ticketNumber: number | string;
+  ticketTitle: string;
+  actorId: number;
+  actorName: string;
+  text: string;
+  previousText?: string;
+}): Promise<number[]> {
+  const previousNames = new Set(extractMentionedNames(previousText));
+  const mentionedNames = extractMentionedNames(text).filter((name) => !previousNames.has(name));
+  if (mentionedNames.length === 0) return [];
+
+  const workspaceRecipients = await getOrgRecipients(organizationId);
+  const eligibleRecipients = workspaceRecipients.filter(
+    (recipient) => ticketVisibility !== "admins" || recipient.role === "admin",
+  );
+  const eligibleIds = eligibleRecipients.map((recipient) => recipient.id);
+  if (eligibleIds.length === 0) return [];
+
+  const [orgUsers, groupMembers] = await Promise.all([
+    db
+      .select({ id: usersTable.id, name: usersTable.name })
+      .from(usersTable)
+      .where(and(
+        inArray(usersTable.id, eligibleIds),
+        eq(usersTable.isActive, true),
+      )),
+    db
+      .select({
+        userId: groupMembersTable.userId,
+        groupName: groupsTable.name,
+      })
+      .from(groupMembersTable)
+      .innerJoin(groupsTable, eq(groupsTable.id, groupMembersTable.groupId))
+      .innerJoin(usersTable, eq(usersTable.id, groupMembersTable.userId))
+      .where(and(
+        eq(groupsTable.organizationId, organizationId),
+        inArray(groupsTable.name, mentionedNames),
+        inArray(usersTable.id, eligibleIds),
+        eq(usersTable.isActive, true),
+      )),
+  ]);
+
+  const notificationTextByUser = new Map<number, NotificationContent>();
+  for (const mentionedName of mentionedNames) {
+    for (const mentioned of orgUsers.filter((user) => user.name === mentionedName)) {
+      if (mentioned.id !== actorId) {
+        notificationTextByUser.set(mentioned.id, {
+          key: "ticket_mentioned",
+          actorName,
+          ticketNumber,
+          ticketTitle,
+        });
+      }
+    }
+
+    for (const member of groupMembers) {
+      if (
+        member.groupName === mentionedName &&
+        member.userId !== actorId &&
+        !notificationTextByUser.has(member.userId)
+      ) {
+        notificationTextByUser.set(member.userId, {
+          key: "group_mentioned",
+          actorName,
+          groupName: mentionedName,
+          ticketNumber,
+          ticketTitle,
+        });
+      }
+    }
+  }
+
+  for (const [mentionedId, notificationText] of notificationTextByUser) {
+    await subscribeUserToTicket(mentionedId, ticketId, organizationId);
+    await createNotificationForUser(
+      mentionedId,
+      ticketId,
+      notificationText,
+      "ticket_commented",
+      organizationId,
+    );
+  }
+
+  return [...notificationTextByUser.keys()];
+}
+
 export async function createNotificationsForSubscribers(
   ticketId: number,
   content: NotificationContent,

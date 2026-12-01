@@ -289,7 +289,7 @@ describe("manual ticket visibility", () => {
       method: "POST",
       body: JSON.stringify({
         title: privateTitle,
-        description: "Only administrators should see this ticket.",
+        description: `Only administrators should see this ticket. @[Visibility Mention User]`,
         category: "Support",
         priority: "high",
         visibility: "admins",
@@ -300,6 +300,19 @@ describe("manual ticket visibility", () => {
 
     const privateTicketId = privateResponse.body.id as number;
     createdTicketIds.push(privateTicketId);
+    const privateMentionNotifications = await db
+      .select()
+      .from(notificationsTable)
+      .where(eq(notificationsTable.ticketId, privateTicketId));
+    expect(privateMentionNotifications.some((notification) =>
+      notification.userId === mentionUserId &&
+      notification.notificationText.includes("mentioned you")
+    )).toBe(false);
+    const privateMentionSubscriptions = await db
+      .select()
+      .from(ticketSubscriptionsTable)
+      .where(eq(ticketSubscriptionsTable.ticketId, privateTicketId));
+    expect(privateMentionSubscriptions.some((subscription) => subscription.userId === mentionUserId)).toBe(false);
 
     const [storedPrivateTicket] = await db
       .select({ visibility: ticketsTable.visibility })
@@ -1221,6 +1234,76 @@ describe("manual ticket visibility", () => {
       notification.type === "ticket_commented" &&
       notification.notificationText.includes("mentioned the group")
     )).toHaveLength(1);
+  }, 60_000);
+
+  it("notifies description mentions on creation once per person and subscribes them", async () => {
+    const description =
+      `@[Visibility Mention User] @[Visibility test notes ${runId}] @[Other Visibility Test Admin]`;
+    const created = await request("/api/tickets", adminSessionId, {
+      method: "POST",
+      body: JSON.stringify({
+        title: `Description mentions ${runId}`,
+        description,
+        category: "Support",
+        priority: "medium",
+      }),
+    });
+    expect(created.status).toBe(201);
+    const ticketId = created.body.id as number;
+    createdTicketIds.push(ticketId);
+
+    const notifications = await db.select().from(notificationsTable)
+      .where(eq(notificationsTable.ticketId, ticketId));
+    const recipientNotifications = notifications.filter((notification) => notification.userId === mentionUserId);
+    expect(recipientNotifications).toHaveLength(1);
+    expect(recipientNotifications[0]?.notificationText).toContain("mentioned you");
+    expect(notifications.some((notification) => notification.userId === otherAdminId)).toBe(false);
+
+    const subscriptions = await db.select().from(ticketSubscriptionsTable)
+      .where(eq(ticketSubscriptionsTable.ticketId, ticketId));
+    expect(subscriptions.some((subscription) => subscription.userId === mentionUserId)).toBe(true);
+    expect(subscriptions.some((subscription) => subscription.userId === adminId)).toBe(false);
+    expect(subscriptions.some((subscription) => subscription.userId === otherAdminId)).toBe(false);
+
+    const unrelatedUpdate = await request(`/api/tickets/${ticketId}`, adminSessionId, {
+      method: "PATCH",
+      body: JSON.stringify({ title: `Renamed description mentions ${runId}` }),
+    });
+    expect(unrelatedUpdate.status).toBe(200);
+    const afterUnrelatedUpdate = await db.select().from(notificationsTable)
+      .where(eq(notificationsTable.ticketId, ticketId));
+    expect(afterUnrelatedUpdate.filter((notification) => notification.userId === mentionUserId))
+      .toHaveLength(1);
+  }, 60_000);
+
+  it("notifies a user when their mention is newly added to an existing description", async () => {
+    const created = await request("/api/tickets", adminSessionId, {
+      method: "POST",
+      body: JSON.stringify({
+        title: `Add description mention ${runId}`,
+        description: "No one is mentioned yet.",
+        category: "Support",
+        priority: "medium",
+      }),
+    });
+    expect(created.status).toBe(201);
+    const ticketId = created.body.id as number;
+    createdTicketIds.push(ticketId);
+
+    const updated = await request(`/api/tickets/${ticketId}`, adminSessionId, {
+      method: "PATCH",
+      body: JSON.stringify({ description: `Please review this. @[Visibility Mention User]` }),
+    });
+    expect(updated.status).toBe(200);
+    const notifications = await db.select().from(notificationsTable)
+      .where(eq(notificationsTable.ticketId, ticketId));
+    expect(notifications.filter((notification) =>
+      notification.userId === mentionUserId && notification.notificationText.includes("mentioned you")
+    )).toHaveLength(1);
+
+    const subscriptions = await db.select().from(ticketSubscriptionsTable)
+      .where(eq(ticketSubscriptionsTable.ticketId, ticketId));
+    expect(subscriptions.some((subscription) => subscription.userId === mentionUserId)).toBe(true);
   }, 60_000);
 
   it("measures ticket detail and secondary requests with client management disabled", async () => {

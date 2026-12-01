@@ -24,6 +24,7 @@ import { getCreatedTicketDetailHref } from "@/utils/ticketCreationNavigation";
 import DateTimePicker, { type DateTimePickerEvent } from "@react-native-community/datetimepicker";
 import * as Haptics from "expo-haptics";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
+import { MentionTextInput } from "@/components/MentionTextInput";
 
 type UserOption = { id: number; name: string; isActive?: boolean };
 type ClientOption = { id: number; name: string; alias?: string | null };
@@ -76,6 +77,7 @@ export default function NewTicketScreen() {
   const [loading, setLoading] = useState(false);
   const [users, setUsers] = useState<UserOption[]>([]);
   const [groups, setGroups] = useState<string[]>([]);
+  const [mentionOptionsLoading, setMentionOptionsLoading] = useState(true);
   const [assignedUserId, setAssignedUserId] = useState("");
   const [assignedGroup, setAssignedGroup] = useState("");
   const [assignmentMode, setAssignmentMode] = useState<"user" | "group">("user");
@@ -147,7 +149,7 @@ export default function NewTicketScreen() {
       apiGet<{ value: string | null }>("/settings/default-category"),
       apiGet<{ value: string[] }>("/settings/locations"),
     ];
-    if (isAdmin) requests.push(
+    requests.push(
       apiGet<UserOption[]>("/users"),
       apiGet<{ value: string[] }>("/settings/groups"),
     );
@@ -155,6 +157,7 @@ export default function NewTicketScreen() {
     if (clientsEnabled) requests.push(apiGet<ClientOption[]>("/clients"));
     requests.push(apiGet<ChecklistTemplate[]>("/checklist-templates").catch(() => []));
 
+    setMentionOptionsLoading(true);
     Promise.all(requests)
       .then((results) => {
         const [catsData, defData, locationsData] = results as [
@@ -174,18 +177,17 @@ export default function NewTicketScreen() {
             ? user.mainLocation
             : availableLocations.length === 1 ? availableLocations[0] : "");
         let index = 3;
-        if (isAdmin) {
-          setUsers((results[index++] as UserOption[]).filter((u) => u.isActive !== false));
-          setGroups((results[index++] as { value: string[] }).value ?? []);
-        }
+        setUsers((results[index++] as UserOption[]).filter((u) => u.isActive !== false));
+        setGroups((results[index++] as { value: string[] }).value ?? []);
         setTimeTrackingModuleEnabled((results[index++] as { timeTrackingModuleEnabled?: boolean }).timeTrackingModuleEnabled === true);
         if (clientsEnabled) setClientList(results[index++] as ClientOption[]);
         setChecklistTemplates(results[index] as ChecklistTemplate[]);
       })
       .catch(() => {
         Alert.alert(t.newTicket.errorCreate, t.newTicket.loadOptionsError);
-      });
-  }, [isAdmin, clientsEnabled, user?.mainLocation]);
+      })
+      .finally(() => setMentionOptionsLoading(false));
+  }, [isAdmin, clientsEnabled, user?.mainLocation, user?.organizationId]);
 
   useEffect(() => {
     setSuggestedTitle(null);
@@ -737,15 +739,30 @@ export default function NewTicketScreen() {
 
       <View style={s.field}>
         <Text style={s.label}>{t.newTicket.descriptionField}</Text>
-        <TextInput
+        <MentionTextInput
+          testID="new-ticket-description"
           style={[s.input, s.textarea]}
           value={description}
           onChangeText={setDescription}
+          loading={mentionOptionsLoading}
+          options={[
+            ...users.map((mentionUser) => ({
+              kind: "user" as const,
+              id: mentionUser.id,
+              name: mentionUser.name,
+              isActive: mentionUser.isActive,
+            })),
+            ...groups.map((name) => ({ kind: "group" as const, name })),
+          ]}
           placeholder={t.newTicket.descriptionPlaceholder}
           placeholderTextColor={colors.mutedForeground}
           multiline
           numberOfLines={4}
           textAlignVertical="top"
+          hint={t.ticketDetail.mentionHint}
+          loadingLabel={t.ticketDetail.mentionLoading}
+          noResultsLabel={t.ticketDetail.mentionNoResults}
+          groupLabel={t.ticketDetail.groupLabel}
         />
       </View>
 

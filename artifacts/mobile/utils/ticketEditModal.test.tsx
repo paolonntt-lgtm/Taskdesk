@@ -57,11 +57,12 @@ vi.mock("react-native", async () => {
   };
 });
 
+vi.mock("@expo/vector-icons", () => ({ Feather: () => null }));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey: unknown[] }) => ({
     data: options.queryKey[0] === "clients"
       ? [{ id: 41, name: "Studio Paolo" }]
-      : options.queryKey[0] === "users"
+      : options.queryKey[0] === "ticket-mention-users"
         ? [{ id: 72, name: "Mario Rossi", isActive: true }]
         : { value: ["Support", "Operations"] },
     isLoading: false,
@@ -108,6 +109,10 @@ vi.mock("@/contexts/LanguageContext", () => ({
         trackedTimeRecognizable: "Riconoscibile",
         clientRequiredForBillableTime: "Seleziona un cliente per rendere fatturabili le ore.",
         trackedTimeAssigneeRequired: "Assegna il ticket a un operatore.",
+        mentionHint: "Digita @ per taggare un utente o un gruppo",
+        mentionLoading: "Caricamento utenti e gruppi…",
+        mentionNoResults: "Nessun utente o gruppo trovato",
+        groupLabel: "Gruppo",
       },
       priority: { low: "Bassa", medium: "Media", high: "Alta", urgent: "Urgente" },
     },
@@ -192,6 +197,30 @@ describe("mobile ticket edit modal", () => {
     const payload = mocks.apiPatch.mock.calls[0][1];
     expect(payload).not.toHaveProperty("timeTrackingBillable");
     expect(payload).not.toHaveProperty("timeTrackingCompensationOverride");
+  });
+
+  it.each([
+    { query: "mario", option: "edit-ticket-description-mention-user-Mario Rossi", expected: "Description @[Mario Rossi] " },
+    { query: "support", option: "edit-ticket-description-mention-group-Support", expected: "Description @[Support] " },
+  ])("inserts $query mentions into the ticket description", async ({ query, option, expected }) => {
+    await renderModal();
+    const input = host.querySelector<HTMLInputElement>('[data-testid="edit-ticket-description"]');
+    expect(input).not.toBeNull();
+    await act(async () => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      setValue?.call(input, `Description @${query}`);
+      input!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    const mention = host.querySelector<HTMLButtonElement>(`[data-testid="${option}"]`);
+    expect(mention).not.toBeNull();
+    await act(async () => mention?.click());
+    expect(input?.value).toBe(expected);
+
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="edit-ticket-save"]')?.click());
+    expect(mocks.apiPatch).toHaveBeenCalledWith("/tickets/9", expect.objectContaining({
+      description: expected.trim(),
+    }));
   });
 
   it("hides timer classifications when TaskTrack is disabled, including for admins", async () => {

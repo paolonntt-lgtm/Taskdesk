@@ -38,7 +38,7 @@ import
 
 import 
 {
- createNotificationsForSubscribers, createNotificationForUser, subscribeUserToTicket 
+ createNotificationsForSubscribers, createNotificationForUser, notifyTicketMentions, subscribeUserToTicket
 }
  from "../lib/notifications"
 ;
@@ -1524,6 +1524,18 @@ router.post("/tickets", requireAuth, async (req, res): Promise<void> =>
   }
 
   const displayNum = ticket.ticketNumber ?? ticket.id;
+  if (currentUser.organizationId != null) {
+    await notifyTicketMentions({
+      ticketId: ticket.id,
+      organizationId: currentUser.organizationId,
+      ticketVisibility: ticket.visibility,
+      ticketNumber: displayNum,
+      ticketTitle: ticket.title,
+      actorId: currentUser.id,
+      actorName: currentUser.name,
+      text: description ?? "",
+    });
+  }
   if (assignedTo && assignedTo !== currentUser.id) {
     await createNotificationForUser(assignedTo, ticket.id, {
       key: "ticket_assigned",
@@ -3946,6 +3958,24 @@ router.patch("/tickets/:id", requireAuth, async (req, res): Promise<void> => {
   
 }
 
+
+  if (
+    updates.description !== undefined &&
+    updated.description !== existing.description &&
+    orgId != null
+  ) {
+    await notifyTicketMentions({
+      ticketId: id,
+      organizationId: orgId,
+      ticketVisibility: updated.visibility,
+      ticketNumber: updated.ticketNumber ?? updated.id,
+      ticketTitle: updated.title,
+      actorId: currentUser.id,
+      actorName: currentUser.name,
+      previousText: existing.description ?? "",
+      text: updated.description ?? "",
+    });
+  }
 
   const creator = await getTicketUserDetails(updated.createdBy)
 ;
