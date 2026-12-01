@@ -194,6 +194,7 @@ export default function TicketDetailScreen() {
   const [editingResolutionNote, setEditingResolutionNote] = useState(false);
   const [editModal, setEditModal] = useState(false);
   const [resolutionNote, setResolutionNote] = useState("");
+  const [pendingResolutionStatus, setPendingResolutionStatus] = useState<string | null>(null);
   const [workedHours, setWorkedHours] = useState("");
   const [workedMinutes, setWorkedMinutes] = useState("");
   const [workedTimeError, setWorkedTimeError] = useState(false);
@@ -439,6 +440,7 @@ export default function TicketDetailScreen() {
     if (!ticket || ticket.status === status) return;
     if (isClosedKey(status) && !isClosedKey(ticket.status)) {
       setEditingResolutionNote(false);
+      setPendingResolutionStatus(status);
       setResolutionNote("");
       setWorkedHours(ticket.workedMinutes == null ? "" : String(Math.floor(ticket.workedMinutes / 60)));
       setWorkedMinutes(ticket.workedMinutes == null ? "" : String(ticket.workedMinutes % 60));
@@ -488,7 +490,7 @@ export default function TicketDetailScreen() {
     const totalWorkedMinutes = workedHours.trim() || workedMinutes.trim() ? hours * 60 + minutes : null;
     setResolving(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    const closedStatusKey = orgStatuses.find((s) => s.isClosed)?.key ?? "resolved";
+    const closedStatusKey = pendingResolutionStatus ?? orgStatuses.find((s) => s.isClosed)?.key ?? "resolved";
     try {
       await apiPatch(`/tickets/${id}`, {
         status: closedStatusKey,
@@ -499,6 +501,7 @@ export default function TicketDetailScreen() {
       qc.invalidateQueries({ queryKey: ["tickets"] });
       qc.invalidateQueries({ queryKey: ["dashboard-stats"] });
       setResolutionModal(false);
+      setPendingResolutionStatus(null);
     } catch (e: any) {
       Alert.alert(t.ticketDetail.error, e.message);
     } finally {
@@ -1892,15 +1895,18 @@ export default function TicketDetailScreen() {
         onRequestClose={() => {
           setResolutionModal(false);
           setEditingResolutionNote(false);
+          setPendingResolutionStatus(null);
         }}
       >
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
           <View style={s.modalRoot}>
             <View style={s.modalHeader}>
               <TouchableOpacity
+                testID="cancel-ticket-resolution"
                 onPress={() => {
                   setResolutionModal(false);
                   setEditingResolutionNote(false);
+                  setPendingResolutionStatus(null);
                 }}
                 style={s.modalCancel}
               >
@@ -1931,6 +1937,7 @@ export default function TicketDetailScreen() {
               {!editingResolutionNote && workedTimeEnabled && canEditWorkedMinutes && <><Text style={s.workedTimeHint}>{t.ticketDetail.workedTimeOptional}</Text>
               <View style={s.durationRow}>
                 <TextInput
+                  testID="resolution-worked-hours-input"
                   style={[s.durationInput, workedTimeError && s.durationInputError]}
                   value={workedHours}
                   onChangeText={(value) => { setWorkedHours(value); setWorkedTimeError(false); }}
@@ -1939,6 +1946,7 @@ export default function TicketDetailScreen() {
                   keyboardType="number-pad"
                 />
                 <TextInput
+                  testID="resolution-worked-minutes-input"
                   style={[s.durationInput, workedTimeError && s.durationInputError]}
                   value={workedMinutes}
                   onChangeText={(value) => { setWorkedMinutes(value); setWorkedTimeError(false); }}

@@ -158,6 +158,12 @@ describe("mobile ticket detail client and assignee", () => {
     timeTrackingEnabled: false,
   });
 
+  const ticketStatusesWithMultipleClosedOptions = () => [
+    { id: 1, organizationId: 5, key: "open", label: "Aperto", color: null, sortOrder: 0, isDefault: true, isClosed: false, createdAt: "2026-10-24T10:00:00.000Z" },
+    { id: 2, organizationId: 5, key: "done", label: "Completato", color: null, sortOrder: 1, isDefault: false, isClosed: true, createdAt: "2026-10-24T10:00:00.000Z" },
+    { id: 3, organizationId: 5, key: "resolved", label: "Risolto", color: null, sortOrder: 2, isDefault: false, isClosed: true, createdAt: "2026-10-24T10:00:00.000Z" },
+  ];
+
   const renderScreen = async () => {
     await act(async () => {
       root.render(
@@ -388,6 +394,113 @@ describe("mobile ticket detail client and assignee", () => {
       await Promise.resolve();
     });
     expect(mocks.apiPatch).toHaveBeenCalledWith("/tickets/9", { priority: "high" });
+  });
+
+  it("opens resolution confirmation for a closed status and saves the selected status, note, and worked time", async () => {
+    mocks.responses["/settings/ticket-statuses"] = ticketStatusesWithMultipleClosedOptions();
+    mocks.responses["/settings/organization"] = {
+      workedTimeEnabled: true,
+      timeTrackingModuleEnabled: false,
+    };
+    await renderScreen();
+
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="ticket-status-picker"]')?.click();
+    });
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="ticket-status-option-done"]')?.click();
+    });
+
+    expect(host.querySelector('[data-testid="resolution-note-input"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="resolution-worked-hours-input"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="resolution-worked-minutes-input"]')).not.toBeNull();
+    expect(mocks.apiPatch).not.toHaveBeenCalled();
+
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    const noteInput = host.querySelector<HTMLInputElement>('[data-testid="resolution-note-input"]');
+    const hoursInput = host.querySelector<HTMLInputElement>('[data-testid="resolution-worked-hours-input"]');
+    const minutesInput = host.querySelector<HTMLInputElement>('[data-testid="resolution-worked-minutes-input"]');
+    await act(async () => {
+      setValue?.call(noteInput, "Replaced the damaged cable.");
+      noteInput?.dispatchEvent(new Event("input", { bubbles: true }));
+      setValue?.call(hoursInput, "1");
+      hoursInput?.dispatchEvent(new Event("input", { bubbles: true }));
+      setValue?.call(minutesInput, "35");
+      minutesInput?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="confirm-ticket-resolution"]')?.click();
+    });
+
+    expect(mocks.apiPatch).toHaveBeenCalledTimes(1);
+    expect(mocks.apiPatch).toHaveBeenCalledWith("/tickets/9", {
+      status: "done",
+      resolutionNote: "Replaced the damaged cable.",
+      workedMinutes: 95,
+    });
+  });
+
+  it("does not update a ticket when resolution confirmation is cancelled", async () => {
+    mocks.responses["/settings/ticket-statuses"] = ticketStatusesWithMultipleClosedOptions();
+    await renderScreen();
+
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="ticket-status-picker"]')?.click();
+    });
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="ticket-status-option-resolved"]')?.click();
+    });
+    expect(host.querySelector('[data-testid="resolution-note-input"]')).not.toBeNull();
+    expect(mocks.apiPatch).not.toHaveBeenCalled();
+
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="cancel-ticket-resolution"]')?.click();
+    });
+
+    expect(host.querySelector('[data-testid="resolution-note-input"]')).toBeNull();
+    expect(mocks.apiPatch).not.toHaveBeenCalled();
+    expect(host.querySelector('[data-testid="ticket-status-picker"]')?.textContent).toContain("Aperto");
+  });
+
+  it("does not submit worked time when the user lacks worked-minute permission", async () => {
+    mocks.user = {
+      id: 2,
+      role: "user",
+      organizationId: 5,
+      groupPermissions: [],
+      clientsEnabled: true,
+    };
+    mocks.responses["/settings/ticket-statuses"] = ticketStatusesWithMultipleClosedOptions();
+    mocks.responses["/settings/organization"] = {
+      workedTimeEnabled: true,
+      timeTrackingModuleEnabled: false,
+    };
+    await renderScreen();
+
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="ticket-status-picker"]')?.click();
+    });
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="ticket-status-option-done"]')?.click();
+    });
+
+    expect(host.querySelector('[data-testid="resolution-worked-hours-input"]')).toBeNull();
+    expect(host.querySelector('[data-testid="resolution-worked-minutes-input"]')).toBeNull();
+    const noteInput = host.querySelector<HTMLInputElement>('[data-testid="resolution-note-input"]');
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    await act(async () => {
+      setValue?.call(noteInput, "Verified by the assigned team.");
+      noteInput?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="confirm-ticket-resolution"]')?.click();
+    });
+
+    expect(mocks.apiPatch).toHaveBeenCalledWith("/tickets/9", {
+      status: "done",
+      resolutionNote: "Verified by the assigned team.",
+    });
   });
 
   it.each([
