@@ -9,7 +9,11 @@ import { sendEmailForOrg, buildTicketReplyEmail } from "../lib/email";
 import { appBaseUrl } from "../lib/appUrl";
 import { ObjectStorageService } from "../lib/objectStorage";
 import { consumePendingUpload } from "../lib/pendingUploads";
-import { ALLOWED_ATTACHMENT_MIME_TYPES, MAX_UPLOAD_SIZE_BYTES } from "../lib/allowedMimeTypes";
+import {
+  ALLOWED_ATTACHMENT_MIME_TYPES,
+  isVideoAttachmentMimeType,
+  MAX_UPLOAD_SIZE_BYTES,
+} from "../lib/allowedMimeTypes";
 
 const objectStorageService = new ObjectStorageService();
 
@@ -181,7 +185,7 @@ router.post("/tickets/:id/comments", requireAuth, async (req, res): Promise<void
         const { objectPath, fileName } = att as EmailReplyAttachment;
         // Reject active content types even on the email-reply path.
         const claimedMime = (att as any).mimeType as string;
-        if (!ALLOWED_ATTACHMENT_MIME_TYPES.has(claimedMime)) continue;
+        if (!ALLOWED_ATTACHMENT_MIME_TYPES.has(claimedMime) || isVideoAttachmentMimeType(claimedMime)) continue;
         const owned = consumePendingUpload(objectPath, currentUser.id, orgId ?? null);
         if (!owned) continue;
         // Verify actual GCS metadata — the signed URL gives no size/type
@@ -189,7 +193,7 @@ router.post("/tickets/:id/comments", requireAuth, async (req, res): Promise<void
         // after obtaining a URL for a small, allowed type.
         try {
           const { contentType: actualMime, size: actualSize } = await objectStorageService.getObjectEntityActualMetadata(objectPath);
-          if (!ALLOWED_ATTACHMENT_MIME_TYPES.has(actualMime)) continue;
+          if (!ALLOWED_ATTACHMENT_MIME_TYPES.has(actualMime) || isVideoAttachmentMimeType(actualMime)) continue;
           if (actualSize > MAX_UPLOAD_SIZE_BYTES) continue;
           emailReplyAttachments.push({ objectPath, fileName, fileSize: actualSize, mimeType: actualMime });
         } catch {

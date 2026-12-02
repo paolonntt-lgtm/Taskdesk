@@ -161,6 +161,8 @@ vi.mock("@/utils/pendingTicketAttachments", () => ({
   getPendingTicketAttachments: vi.fn().mockResolvedValue([]),
   getTicketAttachmentMimeType: vi.fn(),
   isAllowedTicketAttachmentMimeType: vi.fn(),
+  getMaxTicketAttachmentSize: vi.fn(() => 20 * 1024 * 1024),
+  isTicketVideoCompressionError: vi.fn(() => false),
   MAX_TICKET_ATTACHMENT_SIZE: 20 * 1024 * 1024,
   processPendingTicketAttachments: vi.fn(),
   replacePendingTicketAttachment: vi.fn(),

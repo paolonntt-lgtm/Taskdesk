@@ -9,6 +9,12 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
 }));
 
 import {
+  getMaxTicketAttachmentSize,
+  getTicketAttachmentMimeType,
+  isAllowedTicketAttachmentMimeType,
+  isTicketVideoCompressionError,
+  MAX_TICKET_ATTACHMENT_SIZE,
+  MAX_VIDEO_TICKET_ATTACHMENT_SIZE,
   processPendingTicketAttachments,
   type PendingTicketAttachment,
   type RegisteredTicketAttachment,
@@ -140,5 +146,17 @@ describe("processPendingTicketAttachments", () => {
     expect(upload).toHaveBeenCalledTimes(1);
     expect(upload).toHaveBeenCalledWith(duplicateFiles[1]);
     expect(persisted).toEqual([]);
+  });
+});
+
+describe("ticket attachment file types", () => {
+  it("recognizes common video types and gives videos the larger pre-compression limit", () => {
+    const mimeType = getTicketAttachmentMimeType("inspection.mp4", "application/octet-stream");
+    expect(getTicketAttachmentMimeType("inspection.m4v", "video/x-m4v")).toBe("video/mp4");
+    expect(mimeType).toBe("video/mp4");
+    expect(isAllowedTicketAttachmentMimeType(mimeType)).toBe(true);
+    expect(getMaxTicketAttachmentSize(mimeType)).toBe(MAX_VIDEO_TICKET_ATTACHMENT_SIZE);
+    expect(getMaxTicketAttachmentSize("application/pdf")).toBe(MAX_TICKET_ATTACHMENT_SIZE);
+    expect(isTicketVideoCompressionError({ data: { error: "VIDEO_COMPRESSION_LIMIT" } })).toBe(true);
   });
 });

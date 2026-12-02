@@ -16,6 +16,7 @@ import { RichCommentEditor, type PendingAttachment } from '../components/RichCom
 import NewTicketChecklistSection, { type ChecklistDraft } from '../components/NewTicketChecklistSection';
 import { trackEvent } from '../lib/analytics';
 import { buildNewTicketAssociations } from '../lib/newTicketAssociations';
+import { isVideoCompressionError } from '../lib/attachmentRules';
 import { useWorkspaceCollaborators } from '../hooks/useWorkspaceCollaborators';
 
 import { scopeWorkspaceQueryKey } from '../lib/workspaceQueryScope';
@@ -506,12 +507,12 @@ export default function NewTicket() {
         data?: { error?: string; message?: string };
         message?: string;
       };
-      setSubmitError(
-        apiError.data?.message ??
+      setSubmitError(isVideoCompressionError(err)
+        ? t.newTicket.videoCompressionError
+        : apiError.data?.message ??
           apiError.data?.error ??
           apiError.message ??
-          t.newTicket.createError,
-      );
+          t.newTicket.createError);
     }
   };
 

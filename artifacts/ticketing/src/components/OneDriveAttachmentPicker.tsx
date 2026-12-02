@@ -83,7 +83,7 @@ export default function OneDriveAttachmentPicker({
       return;
     }
 
-    const failure = getAttachmentValidationFailure(item.mimeType, item.size);
+    const failure = getAttachmentValidationFailure(item.mimeType, item.size, MAX_ATTACHMENT_SIZE_BYTES);
     if (failure) {
       setError(`${item.name}: ${failure === "size"
         ? copy.uploadSizeError.replace("{max}", String(MAX_ATTACHMENT_SIZE_BYTES / (1024 * 1024)))
@@ -161,9 +161,15 @@ export default function OneDriveAttachmentPicker({
             disabled={!Object.keys(selected).length || !ownerUserId}
             onClick={() => {
               const files = Object.values(selected);
-              const invalidFile = files.find(({ item }) => getAttachmentValidationFailure(item.mimeType, item.size));
+              const invalidFile = files.find(({ item }) =>
+                getAttachmentValidationFailure(item.mimeType, item.size, MAX_ATTACHMENT_SIZE_BYTES)
+              );
               if (invalidFile) {
-                const failure = getAttachmentValidationFailure(invalidFile.item.mimeType, invalidFile.item.size);
+                const failure = getAttachmentValidationFailure(
+                  invalidFile.item.mimeType,
+                  invalidFile.item.size,
+                  MAX_ATTACHMENT_SIZE_BYTES,
+                );
                 setError(`${invalidFile.item.name}: ${failure === "size"
                   ? copy.uploadSizeError.replace("{max}", String(MAX_ATTACHMENT_SIZE_BYTES / (1024 * 1024)))
                   : copy.uploadTypeError}`);

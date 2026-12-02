@@ -45,9 +45,27 @@ export const ALLOWED_ATTACHMENT_MIME_TYPES = new Set([
   "application/x-7z-compressed",
   "application/x-rar-compressed",
 
+  // Videos are transcoded to a lower-resolution copy before they are linked
+  // to a ticket.
+  "video/mp4",
+  "video/quicktime",
+  "video/webm",
+  "video/3gpp",
+
   // Generic binary — used as a fallback when the real type is unknown
   "application/octet-stream",
 ]);
+
+export const VIDEO_ATTACHMENT_MIME_TYPES = new Set([
+  "video/mp4",
+  "video/quicktime",
+  "video/webm",
+  "video/3gpp",
+]);
+
+export function isVideoAttachmentMimeType(mimeType: string): boolean {
+  return VIDEO_ATTACHMENT_MIME_TYPES.has(mimeType.split(";")[0].trim().toLowerCase());
+}
 
 /**
  * Maximum allowed upload size in bytes (50 MB).
@@ -55,6 +73,12 @@ export const ALLOWED_ATTACHMENT_MIME_TYPES = new Set([
  * by skipping the browser UI and calling the API directly.
  */
 export const MAX_UPLOAD_SIZE_BYTES = 50 * 1024 * 1024;
+
+/** Videos may be uploaded up to 50 MB before being compressed for storage. */
+export const MAX_VIDEO_UPLOAD_SIZE_BYTES = 50 * 1024 * 1024;
+
+/** Compressed ticket videos are kept within the existing attachment size budget. */
+export const MAX_COMPRESSED_VIDEO_SIZE_BYTES = 20 * 1024 * 1024;
 
 /** Maximum size accepted when importing a OneDrive file into a ticket. */
 export const MAX_TICKET_ATTACHMENT_SIZE_BYTES = 20 * 1024 * 1024;

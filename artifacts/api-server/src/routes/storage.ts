@@ -11,6 +11,8 @@ import { requireAuth } from "../middlewares/auth";
 import { registerPendingUpload } from "../lib/pendingUploads";
 import {
   ALLOWED_ATTACHMENT_MIME_TYPES,
+  isVideoAttachmentMimeType,
+  MAX_VIDEO_UPLOAD_SIZE_BYTES,
   MAX_UPLOAD_SIZE_BYTES,
   ACTIVE_CONTENT_MIME_TYPES,
 } from "../lib/allowedMimeTypes";
@@ -59,8 +61,11 @@ router.post("/storage/uploads/request-url", requireAuth, async (req: Request, re
     // Enforce a server-side size cap. The signed URL is issued before the
     // file is uploaded, so this is the only place we can reject oversized
     // requests before storage is consumed.
-    if (size > MAX_UPLOAD_SIZE_BYTES) {
-      res.status(400).json({ error: `File too large. Maximum allowed size is ${MAX_UPLOAD_SIZE_BYTES / (1024 * 1024)} MB` });
+    const maxUploadSize = isVideoAttachmentMimeType(contentType)
+      ? MAX_VIDEO_UPLOAD_SIZE_BYTES
+      : MAX_UPLOAD_SIZE_BYTES;
+    if (size > maxUploadSize) {
+      res.status(400).json({ error: `File too large. Maximum allowed size is ${maxUploadSize / (1024 * 1024)} MB` });
       return;
     }
 

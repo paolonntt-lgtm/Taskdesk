@@ -12,7 +12,13 @@ import {
 } from '@mui/icons-material';
 import { useLanguage } from '../contexts/LanguageContext';
 import OneDriveAttachmentPicker, { type SelectedOneDriveFile } from './OneDriveAttachmentPicker';
-import { ALLOWED_ATTACHMENT_TYPES, getAttachmentValidationFailure, MAX_ATTACHMENT_SIZE_BYTES } from '../lib/attachmentRules';
+import {
+  ALLOWED_ATTACHMENT_TYPES,
+  getAttachmentMimeType,
+  getAttachmentValidationFailure,
+  getMaxAttachmentSizeBytes,
+  MAX_ATTACHMENT_SIZE_BYTES,
+} from '../lib/attachmentRules';
 
 export interface PendingAttachment {
   objectPath: string;
@@ -110,21 +116,30 @@ function insertLinePrefix(
   }, 0);
 }
 
-async function requestPresignedUrl(file: File, uploadRequestError: string): Promise<{ uploadURL: string; objectPath: string }> {
+async function requestPresignedUrl(
+  file: File,
+  uploadRequestError: string,
+  contentType = file.type || 'application/octet-stream',
+): Promise<{ uploadURL: string; objectPath: string }> {
   const res = await fetch('/api/storage/uploads/request-url', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: file.name, size: file.size, contentType: file.type || 'application/octet-stream' }),
+    body: JSON.stringify({ name: file.name, size: file.size, contentType }),
   });
   if (!res.ok) throw new Error(uploadRequestError);
   return res.json();
 }
 
-async function uploadToPresignedUrl(file: File, url: string, uploadFileError: string): Promise<void> {
+async function uploadToPresignedUrl(
+  file: File,
+  url: string,
+  uploadFileError: string,
+  contentType = file.type || 'application/octet-stream',
+): Promise<void> {
   const res = await fetch(url, {
     method: 'PUT',
     body: file,
-    headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    headers: { 'Content-Type': contentType },
   });
   if (!res.ok) throw new Error(uploadFileError);
 }
@@ -391,18 +406,20 @@ export const RichCommentEditor = forwardRef<RichCommentEditorHandle, RichComment
 
     setUploadError(null);
     const errors: string[] = [];
-    const toUpload: File[] = [];
+    const toUpload: Array<{ file: File; mimeType: string }> = [];
 
     for (const file of files) {
-      if (getAttachmentValidationFailure(file.type, file.size) === 'type') {
+      const mimeType = getAttachmentMimeType(file.name, file.type);
+      const failure = getAttachmentValidationFailure(mimeType, file.size);
+      if (failure === 'type') {
         errors.push(`${file.name}: ${tr.uploadTypeError}`);
         continue;
       }
-      if (file.size > MAX_ATTACHMENT_SIZE_BYTES) {
-        errors.push(`${file.name}: ${tr.uploadSizeError.replace('{max}', String(MAX_ATTACHMENT_SIZE_BYTES / (1024 * 1024)))}`);
+      if (failure === 'size') {
+        errors.push(`${file.name}: ${tr.uploadSizeError.replace('{max}', String(getMaxAttachmentSizeBytes(mimeType) / (1024 * 1024)))}`);
         continue;
       }
-      toUpload.push(file);
+      toUpload.push({ file, mimeType });
     }
 
     if (errors.length) { setUploadError(errors.join('; ')); }
@@ -411,11 +428,11 @@ export const RichCommentEditor = forwardRef<RichCommentEditorHandle, RichComment
     setUploading(true);
     const uploaded: PendingAttachment[] = [];
 
-    for (const file of toUpload) {
+    for (const { file, mimeType } of toUpload) {
       try {
-        const { uploadURL, objectPath } = await requestPresignedUrl(file, tr.uploadRequestError);
-        await uploadToPresignedUrl(file, uploadURL, tr.uploadFileError);
-        uploaded.push({ objectPath, fileName: file.name, fileSize: file.size, mimeType: file.type || 'application/octet-stream' });
+        const { uploadURL, objectPath } = await requestPresignedUrl(file, tr.uploadRequestError, mimeType);
+        await uploadToPresignedUrl(file, uploadURL, tr.uploadFileError, mimeType);
+        uploaded.push({ objectPath, fileName: file.name, fileSize: file.size, mimeType });
       } catch (err: any) {
         errors.push(`${file.name}: ${err.message}`);
       }
@@ -453,18 +470,19 @@ export const RichCommentEditor = forwardRef<RichCommentEditorHandle, RichComment
             throw new Error(body.error || tr.oneDriveDownloadError);
           }
           const blob = await response.blob();
-          const mimeType = response.headers.get('X-File-Content-Type')
+          const suppliedMimeType = response.headers.get('X-File-Content-Type')
             || selectedFile.item.mimeType
             || blob.type
             || 'application/octet-stream';
-          const failure = getAttachmentValidationFailure(mimeType, blob.size);
+          const mimeType = getAttachmentMimeType(selectedFile.item.name, suppliedMimeType);
+          const failure = getAttachmentValidationFailure(mimeType, blob.size, MAX_ATTACHMENT_SIZE_BYTES);
           if (failure === 'type') throw new Error(tr.uploadTypeError);
           if (failure === 'size') {
             throw new Error(tr.uploadSizeError.replace('{max}', String(MAX_ATTACHMENT_SIZE_BYTES / (1024 * 1024))));
           }
           const file = new File([blob], selectedFile.item.name, { type: mimeType });
-          const { uploadURL, objectPath } = await requestPresignedUrl(file, tr.uploadRequestError);
-          await uploadToPresignedUrl(file, uploadURL, tr.uploadFileError);
+          const { uploadURL, objectPath } = await requestPresignedUrl(file, tr.uploadRequestError, mimeType);
+          await uploadToPresignedUrl(file, uploadURL, tr.uploadFileError, mimeType);
           uploaded.push({ objectPath, fileName: file.name, fileSize: file.size, mimeType: file.type });
         } catch (error) {
           errors.push(`${selectedFile.item.name}: ${error instanceof Error ? error.message : tr.oneDriveDownloadError}`);
@@ -592,6 +610,10 @@ export const RichCommentEditor = forwardRef<RichCommentEditorHandle, RichComment
             onChange={handleFileChange}
           />
         </Box>
+
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', px: 1.5, py: 0.5 }}>
+          {tr.videoCompressionHint}
+        </Typography>
 
         {/* Tagging hint bar */}
         <Box

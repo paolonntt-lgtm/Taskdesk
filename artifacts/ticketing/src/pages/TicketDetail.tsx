@@ -50,6 +50,7 @@ import { scopeWorkspaceQueryKey } from '../lib/workspaceQueryScope';
 import { formatTicketDeadlineLabel } from '../lib/ticketDeadline';
 import { saveTicketDeadline } from '../lib/ticketDeadlineMutation';
 import { moveTicketToTrash } from '../lib/ticketTrash';
+import { isVideoCompressionError } from '../lib/attachmentRules';
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -951,7 +952,9 @@ export default function TicketDetail() {
          is_reply: false,
        });
     } catch (err: any) {
-      const msg = err?.message || err?.error || t.ticketDetail.closedTicketComment(entityTerm.singular);
+      const msg = isVideoCompressionError(err)
+        ? t.ticketDetail.videoCompressionError
+        : err?.message || err?.error || t.ticketDetail.closedTicketComment(entityTerm.singular);
       setCommentError(msg);
     }
   };
@@ -978,7 +981,9 @@ export default function TicketDetail() {
          is_reply: true,
        });
     } catch (err: any) {
-      const msg = err?.message || err?.error || t.ticketDetail.closedTicketComment(entityTerm.singular);
+      const msg = isVideoCompressionError(err)
+        ? t.ticketDetail.videoCompressionError
+        : err?.message || err?.error || t.ticketDetail.closedTicketComment(entityTerm.singular);
       setCommentError(msg);
     }
   };

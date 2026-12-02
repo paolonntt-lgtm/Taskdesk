@@ -17,7 +17,8 @@ import {
   getPendingTicketAttachments,
   getTicketAttachmentMimeType,
   isAllowedTicketAttachmentMimeType,
-  MAX_TICKET_ATTACHMENT_SIZE,
+  getMaxTicketAttachmentSize,
+  isTicketVideoCompressionError,
   processPendingTicketAttachments,
   replacePendingTicketAttachment,
   savePendingTicketAttachments,
@@ -660,7 +661,9 @@ export default function TicketDetailScreen() {
     } catch (error: any) {
       Alert.alert(
         t.ticketDetail.error,
-        error?.message || t.ticketDetail.pendingAttachmentsRetryError,
+        isTicketVideoCompressionError(error)
+          ? t.newTicket.videoCompressionError
+          : error?.message || t.ticketDetail.pendingAttachmentsRetryError,
       );
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
     } finally {
@@ -681,12 +684,15 @@ export default function TicketDetailScreen() {
 
       const asset = result.assets[0];
       if (!asset) return;
-      if (asset.size != null && asset.size > MAX_TICKET_ATTACHMENT_SIZE) {
-        Alert.alert(t.newTicket.attachmentTooLarge, asset.name);
+      const mimeType = getTicketAttachmentMimeType(asset.name, asset.mimeType);
+      if (asset.size != null && asset.size > getMaxTicketAttachmentSize(mimeType)) {
+        Alert.alert(
+          mimeType.startsWith("video/") ? t.newTicket.attachmentVideoTooLarge : t.newTicket.attachmentTooLarge,
+          asset.name,
+        );
         return;
       }
 
-      const mimeType = getTicketAttachmentMimeType(asset.name, asset.mimeType);
       if (!isAllowedTicketAttachmentMimeType(mimeType)) {
         Alert.alert(t.newTicket.attachmentTypeNotAllowed, asset.name);
         return;

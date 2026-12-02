@@ -16,7 +16,8 @@ import * as DocumentPicker from "expo-document-picker";
 import {
   getTicketAttachmentMimeType,
   isAllowedTicketAttachmentMimeType,
-  MAX_TICKET_ATTACHMENT_SIZE,
+  getMaxTicketAttachmentSize,
+  isTicketVideoCompressionError,
   processPendingTicketAttachments,
   savePendingTicketAttachments,
 } from "@/utils/pendingTicketAttachments";
@@ -338,14 +339,17 @@ export default function NewTicketScreen() {
       setUploading(false);
       router.push(getCreatedTicketDetailHref(ticket.id) as any);
     } catch (e: any) {
+      const uploadError = isTicketVideoCompressionError(e)
+        ? t.newTicket.videoCompressionError
+        : e.message || t.newTicket.uploadFileError;
       if (createdTicketId != null) {
         qc.invalidateQueries({ queryKey: ["tickets"] });
         setLoading(false);
         setUploading(false);
-        Alert.alert(t.newTicket.createdButIncomplete, e.message || t.newTicket.uploadFileError);
+        Alert.alert(t.newTicket.createdButIncomplete, uploadError);
         router.push(getCreatedTicketDetailHref(createdTicketId) as any);
       } else {
-        Alert.alert(t.newTicket.errorCreate, e.message || t.newTicket.errorCreateMsg);
+        Alert.alert(t.newTicket.errorCreate, uploadError || t.newTicket.errorCreateMsg);
       }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
     } finally {
@@ -363,11 +367,16 @@ export default function NewTicketScreen() {
       });
       if (result.canceled) return;
       const valid = result.assets.filter((asset) => {
-        if (asset.size != null && asset.size > MAX_TICKET_ATTACHMENT_SIZE) {
-          Alert.alert(t.newTicket.attachmentTooLarge, asset.name);
+        const mimeType = getTicketAttachmentMimeType(asset.name, asset.mimeType);
+        const maxSize = getMaxTicketAttachmentSize(mimeType);
+        if (asset.size != null && asset.size > maxSize) {
+          Alert.alert(
+            mimeType.startsWith("video/") ? t.newTicket.attachmentVideoTooLarge : t.newTicket.attachmentTooLarge,
+            asset.name,
+          );
           return false;
         }
-        if (!isAllowedTicketAttachmentMimeType(getTicketAttachmentMimeType(asset.name, asset.mimeType))) {
+        if (!isAllowedTicketAttachmentMimeType(mimeType)) {
           Alert.alert(t.newTicket.attachmentTypeNotAllowed, asset.name);
           return false;
         }

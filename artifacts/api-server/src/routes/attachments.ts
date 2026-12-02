@@ -1,12 +1,19 @@
 import { Router, type IRouter } from "express";
 import { eq, and, isNull } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 import { db, ticketAttachmentsTable, ticketsTable } from "@workspace/db";
 import { requireAuth } from "../middlewares/auth";
 import { SaveTicketAttachmentBody } from "@workspace/api-zod";
 import { consumePendingUpload } from "../lib/pendingUploads";
-import { ALLOWED_ATTACHMENT_MIME_TYPES, MAX_UPLOAD_SIZE_BYTES } from "../lib/allowedMimeTypes";
+import {
+  ALLOWED_ATTACHMENT_MIME_TYPES,
+  isVideoAttachmentMimeType,
+  MAX_UPLOAD_SIZE_BYTES,
+  MAX_VIDEO_UPLOAD_SIZE_BYTES,
+} from "../lib/allowedMimeTypes";
 import { ObjectStorageService } from "../lib/objectStorage";
 import { retryOneDriveAttachment, syncOneDriveAttachment } from "../lib/onedriveGraph";
+import { compressTicketVideo, TicketVideoCompressionError } from "../lib/videoCompression";
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
@@ -157,8 +164,11 @@ router.post("/tickets/:id/attachments", requireAuth, async (req, res): Promise<v
     return;
   }
 
-  if (actualSize > MAX_UPLOAD_SIZE_BYTES) {
-    res.status(400).json({ error: `Uploaded file exceeds the maximum allowed size of ${MAX_UPLOAD_SIZE_BYTES / (1024 * 1024)} MB` });
+  const maxUploadSize = isVideoAttachmentMimeType(actualMimeType)
+    ? MAX_VIDEO_UPLOAD_SIZE_BYTES
+    : MAX_UPLOAD_SIZE_BYTES;
+  if (actualSize > maxUploadSize) {
+    res.status(400).json({ error: `Uploaded file exceeds the maximum allowed size of ${maxUploadSize / (1024 * 1024)} MB` });
     return;
   }
 
@@ -167,15 +177,61 @@ router.post("/tickets/:id/attachments", requireAuth, async (req, res): Promise<v
   );
   if (!ticket || (currentUser.role !== "admin" && ticket.visibility === "admins")) { res.status(404).json({ error: "Ticket not found" }); return; }
 
-  const [attachment] = await db.insert(ticketAttachmentsTable).values({
-    ticketId: id,
-    commentId: commentId ?? null,
-    uploadedBy: currentUser.id,
-    objectPath,
-    fileName,
-    fileSize: actualSize,
-    mimeType: actualMimeType,
-  }).returning();
+  let storedObjectPath = objectPath;
+  let storedMimeType = actualMimeType;
+  let compressedVideo = false;
+
+  if (isVideoAttachmentMimeType(actualMimeType)) {
+    try {
+      const sourceFile = await objectStorageService.getObjectEntityFile(objectPath);
+      const [sourceBuffer] = await sourceFile.download();
+      const result = await compressTicketVideo(sourceBuffer, actualMimeType);
+      storedMimeType = result.mimeType;
+      storedObjectPath = await objectStorageService.uploadBuffer(
+        `ticket-videos/${randomUUID()}${result.extension}`,
+        result.buffer,
+        result.mimeType,
+      );
+      compressedVideo = true;
+    } catch (error) {
+      if (error instanceof TicketVideoCompressionError) {
+        res.status(413).json({ error: "VIDEO_COMPRESSION_LIMIT" });
+        return;
+      }
+      req.log.error({ err: error, ticketId: id }, "Could not compress ticket video");
+      res.status(500).json({ error: "VIDEO_PROCESSING_FAILED" });
+      return;
+    }
+  }
+
+  let attachment: typeof ticketAttachmentsTable.$inferSelect;
+  try {
+    const [savedAttachment] = await db.insert(ticketAttachmentsTable).values({
+      ticketId: id,
+      commentId: commentId ?? null,
+      uploadedBy: currentUser.id,
+      objectPath: storedObjectPath,
+      fileName,
+      // Keep the verified source size so mobile can reconcile a completed
+      // upload after losing its response and retrying the ticket attachment.
+      fileSize: actualSize,
+      mimeType: storedMimeType,
+    }).returning();
+    attachment = savedAttachment;
+  } catch (error) {
+    if (compressedVideo && storedObjectPath !== objectPath) {
+      await objectStorageService.deleteObjectEntityByPath(storedObjectPath).catch((cleanupError) => {
+        req.log.warn({ err: cleanupError, objectPath: storedObjectPath }, "Could not clean up compressed video after failed save");
+      });
+    }
+    throw error;
+  }
+
+  if (compressedVideo) {
+    await objectStorageService.deleteObjectEntityByPath(objectPath).catch((error) => {
+      req.log.warn({ err: error, objectPath }, "Could not clean up original video upload");
+    });
+  }
 
   // Keep the existing TaskDesk copy even if Microsoft is unavailable.
   void syncOneDriveAttachment(attachment.id).catch((error) => {

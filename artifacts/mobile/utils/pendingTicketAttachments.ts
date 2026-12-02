@@ -21,9 +21,11 @@ interface ProcessPendingTicketAttachmentsOptions {
 }
 
 export const MAX_TICKET_ATTACHMENT_SIZE = 20 * 1024 * 1024;
+export const MAX_VIDEO_TICKET_ATTACHMENT_SIZE = 50 * 1024 * 1024;
 
 const FILE_MIME_BY_EXTENSION: Record<string, string> = {
   jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp",
+  mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm", "3gp": "video/3gpp",
   pdf: "application/pdf", doc: "application/msword",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xls: "application/vnd.ms-excel",
@@ -39,6 +41,7 @@ const FILE_MIME_BY_EXTENSION: Record<string, string> = {
 
 const ALLOWED_ATTACHMENT_MIME_TYPES = new Set([
   "image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf",
+  "video/mp4", "video/quicktime", "video/webm", "video/3gpp",
   "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   "application/vnd.ms-powerpoint", "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -50,11 +53,33 @@ const ALLOWED_ATTACHMENT_MIME_TYPES = new Set([
 
 export function getTicketAttachmentMimeType(name: string, mimeType?: string | null): string {
   const extension = name.split(".").pop()?.toLowerCase() ?? "";
-  return mimeType || FILE_MIME_BY_EXTENSION[extension] || "application/octet-stream";
+  const normalizedMimeType = mimeType?.split(";")[0].trim().toLowerCase();
+  if (normalizedMimeType === "video/x-m4v") return "video/mp4";
+  if (normalizedMimeType && normalizedMimeType !== "application/octet-stream") return normalizedMimeType;
+  return FILE_MIME_BY_EXTENSION[extension] || normalizedMimeType || "application/octet-stream";
 }
 
 export function isAllowedTicketAttachmentMimeType(mimeType: string): boolean {
-  return ALLOWED_ATTACHMENT_MIME_TYPES.has(mimeType);
+  return ALLOWED_ATTACHMENT_MIME_TYPES.has(mimeType.split(";")[0].trim().toLowerCase());
+}
+
+export function getMaxTicketAttachmentSize(mimeType: string): number {
+  return mimeType.split(";")[0].trim().toLowerCase().startsWith("video/")
+    ? MAX_VIDEO_TICKET_ATTACHMENT_SIZE
+    : MAX_TICKET_ATTACHMENT_SIZE;
+}
+
+export function isTicketVideoCompressionError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const value = error as {
+    message?: unknown;
+    error?: unknown;
+    data?: { error?: unknown; message?: unknown };
+  };
+  return [value.message, value.error, value.data?.error, value.data?.message].some((entry) =>
+    typeof entry === "string" &&
+    (entry.includes("VIDEO_COMPRESSION_LIMIT") || entry.includes("VIDEO_PROCESSING_FAILED"))
+  );
 }
 
 const storageKey = (ticketId: number | string) =>

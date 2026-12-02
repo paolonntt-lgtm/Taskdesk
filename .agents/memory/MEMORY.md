@@ -6,6 +6,7 @@
 - [Private ticket visibility](private-ticket-visibility.md) — Admin-only tickets require the same access check across all derived resources and notifications.
 - [Ticket edit authorization](ticket-edit-authorization.md) — Require actor permission for every ticket update; a narrow status-only payload cannot grant access.
 - [Ticket client assignment UI](ticket-client-assignment-ui.md) — Show the assigned client read-only in ticket details; change it through the ticket edit form.
+- [Ticket video attachments](ticket-video-attachments.md) — Accept videos up to 50 MB, transcode stored copies to 720p/20 MB, and keep them out of customer email replies.
 - [Client sharing by organization](client-visibility.md) — Collaborators should see all client records in their organization; visibility is not per-user.
 - [Client profile edit permissions](client-profile-edit-permissions.md) — Organization members may edit client profiles; deleting clients and editing fixed notes keep separate permissions.
 - [Mobile client note history](mobile-client-notes.md) — The mobile client detail should expose the separate note history, not just the client's basic Notes field.
