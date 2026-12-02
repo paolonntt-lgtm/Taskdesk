@@ -107,19 +107,35 @@ describe("collaborator dashboard onboarding scope", () => {
   it("enables automatic collaborator widgets only when onboarding is first completed", async () => {
     const firstCompletion = await request("/api/onboarding/complete", newAdminSessionId, {
       method: "POST",
-      body: JSON.stringify({ businessType: "professional_studio", profession: "avvocati" }),
+      body: JSON.stringify({ businessType: "professional_studio", profession: "consulenti-del-lavoro" }),
     });
     expect(firstCompletion.status).toBe(200);
     expect(await firstCompletion.json()).toMatchObject({
-      profession: "avvocati",
+      profession: "consulenti-del-lavoro",
       businessType: "professional_studio",
-      categories: ["Civil Law", "Criminal Law", "Corporate Law", "Family Law", "Contracts", "Other"],
+      categories: [
+        "Agenzia delle Entrate",
+        "Agenzia di Riscossione",
+        "Cedolini",
+        "Chiamate",
+        "Collocamento",
+        "Durc",
+        "Edilcassa",
+        "F24",
+        "Fatturazione",
+        "Generale",
+        "Inail",
+        "Inps",
+      ],
     });
     const [updatedNewOrganization] = await db.select({
       profession: organizationsTable.profession,
       businessType: organizationsTable.businessType,
     }).from(organizationsTable).where(eq(organizationsTable.id, newOrganizationId));
-    expect(updatedNewOrganization).toEqual({ profession: "avvocati", businessType: "professional_studio" });
+    expect(updatedNewOrganization).toEqual({
+      profession: "consulenti-del-lavoro",
+      businessType: "professional_studio",
+    });
 
     const firstDashboard = await request("/api/dashboard-layout", newAdminSessionId);
     expect(await firstDashboard.json()).toMatchObject({

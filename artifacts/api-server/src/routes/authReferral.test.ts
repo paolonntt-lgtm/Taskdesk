@@ -118,7 +118,10 @@ describe("password signup referral attribution", () => {
         }
         return [];
       });
-      query.onConflictDoNothing = vi.fn(() => query);
+      query.onConflictDoNothing = vi.fn(() => {
+        mocks.inserted.push({ table, values });
+        return query;
+      });
       return query;
     });
   });
@@ -159,7 +162,7 @@ describe("password signup referral attribution", () => {
       expect(responseText).not.toContain(privateReferrerEmail);
       expect(responseText).not.toContain(privateReferrerOrganization);
       expect(responseText).not.toContain("ReferralCode_123");
-      const { organizationsTable } = await import("@workspace/db");
+      const { organizationsTable, settingsTable } = await import("@workspace/db");
       const orgInsert = mocks.inserted.find((entry) => entry.table === organizationsTable);
       expect(orgInsert?.values).toMatchObject({
         name: "New Organization",
@@ -169,6 +172,24 @@ describe("password signup referral attribution", () => {
         utmMedium: "email",
         utmCampaign: "autumn",
       });
+      const settingsInsert = mocks.inserted.find((entry) => entry.table === settingsTable);
+      const savedSettings = settingsInsert?.values as unknown as Array<{ key: string; value: string }>;
+      expect(savedSettings.find((setting) => setting.key === "org_91_categories")?.value).toBe(
+        JSON.stringify([
+          "Agenzia delle Entrate",
+          "Agenzia di Riscossione",
+          "Cedolini",
+          "Chiamate",
+          "Collocamento",
+          "Durc",
+          "Edilcassa",
+          "F24",
+          "Fatturazione",
+          "Generale",
+          "Inail",
+          "Inps",
+        ]),
+      );
       expect(mocks.attachReferralAtSignup).toHaveBeenCalledWith(
         "ReferralCode_123",
         91,

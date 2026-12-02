@@ -10,7 +10,11 @@ describe("organization profession presets", () => {
     for (const profession of ORGANIZATION_PROFESSIONS) {
       expect(getDefaultCategoriesForProfession(profession).length).toBeGreaterThan(0);
       expect(getDefaultCategoriesForProfession(profession)).toContain(
-        profession === "palestre" ? "Altro" : "Other",
+        profession === "palestre"
+          ? "Altro"
+          : profession === "consulenti-del-lavoro"
+            ? "Generale"
+            : "Other",
       );
       expect(getOrganizationBusinessType(profession)).toMatch(
         /^(it_support|professional_studio|agency|other)$/,
@@ -33,6 +37,23 @@ describe("organization profession presets", () => {
     );
 
     expect(new Set(presetSignatures).size).toBe(professionalProfiles.length);
+  });
+
+  it("uses Studio Iannetti's categories for new labor-consultant organizations", () => {
+    expect(getDefaultCategoriesForProfession("consulenti-del-lavoro")).toEqual([
+      "Agenzia delle Entrate",
+      "Agenzia di Riscossione",
+      "Cedolini",
+      "Chiamate",
+      "Collocamento",
+      "Durc",
+      "Edilcassa",
+      "F24",
+      "Fatturazione",
+      "Generale",
+      "Inail",
+      "Inps",
+    ]);
   });
 
   it("sets up gym-specific categories under the general business type", () => {
