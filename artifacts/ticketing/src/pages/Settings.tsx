@@ -2669,11 +2669,22 @@ interface KbArticle {
   updatedAt: string;
 }
 
+interface KbProcedureProposal {
+  id: number;
+  title: string;
+  content: string;
+  category: string | null;
+  createdAt: string;
+  authorName: string;
+}
+
 function KnowledgeBaseTab() {
   const { t } = useLanguage();
   const [articles, setArticles] = useState<KbArticle[]>([]);
+  const [proposals, setProposals] = useState<KbProcedureProposal[]>([]);
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [reviewingId, setReviewingId] = useState<number | null>(null);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<KbArticle | null>(null);
@@ -2729,9 +2740,14 @@ function KnowledgeBaseTab() {
   const load = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/knowledge-articles', { credentials: 'include' });
-      const data = await res.json();
-      setArticles(data);
+      const [articlesResponse, proposalsResponse] = await Promise.all([
+        fetch('/api/knowledge-articles', { credentials: 'include' }),
+        fetch('/api/knowledge-procedure-proposals', { credentials: 'include' }),
+      ]);
+      if (!articlesResponse.ok || !proposalsResponse.ok) throw new Error('Could not load knowledge base');
+      const [articleData, proposalData] = await Promise.all([articlesResponse.json(), proposalsResponse.json()]);
+      setArticles(articleData);
+      setProposals(proposalData);
     } catch {
       setMsg({ type: 'error', text: t.settings.kbError });
     } finally {
@@ -2740,6 +2756,29 @@ function KnowledgeBaseTab() {
   };
 
   useEffect(() => { load(); }, []);
+
+  const reviewProposal = async (proposal: KbProcedureProposal, decision: 'approve' | 'reject') => {
+    setReviewingId(proposal.id);
+    setMsg(null);
+    try {
+      const response = await fetch(`/api/knowledge-procedure-proposals/${proposal.id}/review`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision }),
+      });
+      if (!response.ok) throw new Error('Could not review proposal');
+      setMsg({
+        type: 'success',
+        text: decision === 'approve' ? t.settings.kbApproved : t.settings.kbRejected,
+      });
+      await load();
+    } catch {
+      setMsg({ type: 'error', text: t.settings.kbError });
+    } finally {
+      setReviewingId(null);
+    }
+  };
 
   const openAdd = () => {
     setEditing(null);
@@ -2814,6 +2853,61 @@ function KnowledgeBaseTab() {
       {msg && (
         <Alert severity={msg.type} sx={{ mb: 2 }} onClose={() => setMsg(null)}>{msg.text}</Alert>
       )}
+      <Box sx={{ mb: 3 }}>
+        <Typography variant="subtitle1" fontWeight={700} mb={1.25}>
+          {t.settings.kbPendingTitle}
+          {proposals.length > 0 && <Chip size="small" label={proposals.length} sx={{ ml: 1, height: 22 }} />}
+        </Typography>
+        {loading ? (
+          <CircularProgress size={20} />
+        ) : proposals.length === 0 ? (
+          <Typography variant="body2" color="text.secondary">{t.settings.kbPendingEmpty}</Typography>
+        ) : (
+          <Stack spacing={1.5}>
+            {proposals.map((proposal) => (
+              <Paper key={proposal.id} variant="outlined" sx={{ borderRadius: 2, p: 2 }}>
+                <Box display="flex" alignItems="flex-start" gap={1.5} flexWrap="wrap">
+                  <Article color="warning" sx={{ mt: 0.25, flexShrink: 0 }} />
+                  <Box flex={1} minWidth={0}>
+                    <Typography variant="subtitle2" fontWeight={700}>{proposal.title}</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {t.settings.kbProposedBy(proposal.authorName)}
+                    </Typography>
+                    {proposal.category && (
+                      <Box><Chip label={proposal.category} size="small" sx={{ mt: 0.75, height: 20, fontSize: '0.7rem' }} /></Box>
+                    )}
+                    <Typography variant="body2" sx={{ mt: 1, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                      {proposal.content}
+                    </Typography>
+                    <Box display="flex" gap={1} mt={1.5} flexWrap="wrap">
+                      <Button
+                        size="small"
+                        variant="contained"
+                        startIcon={reviewingId === proposal.id ? <CircularProgress size={14} color="inherit" /> : <Check />}
+                        disabled={reviewingId !== null}
+                        onClick={() => reviewProposal(proposal, 'approve')}
+                      >
+                        {t.settings.kbApprove}
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="error"
+                        startIcon={<Close />}
+                        disabled={reviewingId !== null}
+                        onClick={() => reviewProposal(proposal, 'reject')}
+                      >
+                        {t.settings.kbReject}
+                      </Button>
+                    </Box>
+                  </Box>
+                </Box>
+              </Paper>
+            ))}
+          </Stack>
+        )}
+      </Box>
+      <Divider sx={{ mb: 2 }} />
       <Box display="flex" justifyContent="flex-end" gap={1} mb={2}>
         <Button
           variant="outlined"

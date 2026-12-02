@@ -1,0 +1,186 @@
+import { createServer, type Server } from "node:http";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  db,
+  knowledgeArticlesTable,
+  knowledgeProcedureProposalsTable,
+  organizationsTable,
+  pool,
+  sessionsTable,
+  usersTable,
+} from "@workspace/db";
+import { and, eq, inArray } from "drizzle-orm";
+import app from "../app";
+import { createSession } from "../lib/session";
+
+const runId = crypto.randomUUID();
+let server: Server;
+let baseUrl: string;
+let organizationId: number;
+let otherOrganizationId: number;
+let adminId: number;
+let otherAdminId: number;
+let userId: number;
+let adminSessionId: string;
+let otherAdminSessionId: string;
+let userSessionId: string;
+const createdProposalIds: number[] = [];
+const createdArticleIds: number[] = [];
+
+async function request(path: string, init: RequestInit = {}, sessionId = userSessionId) {
+  const headers = new Headers(init.headers);
+  headers.set("Cookie", `session_id=${sessionId}`);
+  if (init.body !== undefined) headers.set("Content-Type", "application/json");
+  const response = await fetch(`${baseUrl}${path}`, { ...init, headers });
+  const text = await response.text();
+  return { status: response.status, body: text ? JSON.parse(text) : null };
+}
+
+describe("knowledge procedure proposal review", () => {
+  beforeAll(async () => {
+    const organizations = await db.insert(organizationsTable).values([
+      { name: `Knowledge proposal test ${runId}` },
+      { name: `Other knowledge proposal test ${runId}` },
+    ]).returning({ id: organizationsTable.id });
+    organizationId = organizations[0].id;
+    otherOrganizationId = organizations[1].id;
+
+    const users = await db.insert(usersTable).values([
+      {
+        name: "Knowledge Proposal Admin",
+        email: `knowledge-proposal-admin-${runId}@example.test`,
+        passwordHash: "not-used-in-test",
+        role: "admin",
+        organizationId,
+      },
+      {
+        name: "Other Knowledge Proposal Admin",
+        email: `knowledge-proposal-other-admin-${runId}@example.test`,
+        passwordHash: "not-used-in-test",
+        role: "admin",
+        organizationId: otherOrganizationId,
+      },
+      {
+        name: "Knowledge Proposal User",
+        email: `knowledge-proposal-user-${runId}@example.test`,
+        passwordHash: "not-used-in-test",
+        role: "user",
+        organizationId,
+      },
+    ]).returning({ id: usersTable.id });
+    [adminId, otherAdminId, userId] = users.map((user) => user.id);
+    adminSessionId = await createSession(adminId);
+    otherAdminSessionId = await createSession(otherAdminId);
+    userSessionId = await createSession(userId);
+
+    server = createServer(app);
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", resolve);
+    });
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Test server did not expose an address");
+    baseUrl = `http://127.0.0.1:${address.port}`;
+  });
+
+  afterAll(async () => {
+    if (server) {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve());
+      });
+    }
+    if (createdArticleIds.length > 0) {
+      await db.delete(knowledgeArticlesTable).where(
+        inArray(knowledgeArticlesTable.id, createdArticleIds),
+      );
+    }
+    if (createdProposalIds.length > 0) {
+      await db.delete(knowledgeProcedureProposalsTable).where(
+        inArray(knowledgeProcedureProposalsTable.id, createdProposalIds),
+      );
+    }
+    for (const sessionId of [adminSessionId, otherAdminSessionId, userSessionId].filter(Boolean)) {
+      await db.delete(sessionsTable).where(eq(sessionsTable.sessionId, sessionId));
+    }
+    for (const id of [adminId, otherAdminId, userId].filter(Boolean)) {
+      await db.delete(usersTable).where(eq(usersTable.id, id));
+    }
+    for (const id of [organizationId, otherOrganizationId].filter(Boolean)) {
+      await db.delete(organizationsTable).where(eq(organizationsTable.id, id));
+    }
+    await pool.end();
+  });
+
+  it("submits proposals as an authenticated user and restricts review to same-organization admins", async () => {
+    const submission = await request("/api/knowledge-procedure-proposals", {
+      method: "POST",
+      body: JSON.stringify({
+        title: `Close the service safely ${runId}`,
+        content: "Check that the service is stopped before maintenance.",
+        category: "Operations",
+      }),
+    });
+    expect(submission.status).toBe(201);
+    createdProposalIds.push(submission.body.id);
+    expect(submission.body.status).toBe("pending");
+
+    expect((await request("/api/knowledge-procedure-proposals", {}, userSessionId)).status).toBe(403);
+    const otherOrgQueue = await request("/api/knowledge-procedure-proposals", {}, otherAdminSessionId);
+    expect(otherOrgQueue.status).toBe(200);
+    expect(otherOrgQueue.body).toEqual([]);
+
+    const queue = await request("/api/knowledge-procedure-proposals", {}, adminSessionId);
+    expect(queue.status).toBe(200);
+    expect(queue.body).toHaveLength(1);
+    expect(queue.body[0]).toMatchObject({
+      id: submission.body.id,
+      authorName: "Knowledge Proposal User",
+      category: "Operations",
+    });
+
+    const crossOrgReview = await request(`/api/knowledge-procedure-proposals/${submission.body.id}/review`, {
+      method: "PATCH",
+      body: JSON.stringify({ decision: "approve" }),
+    }, otherAdminSessionId);
+    expect(crossOrgReview.status).toBe(404);
+
+    const approval = await request(`/api/knowledge-procedure-proposals/${submission.body.id}/review`, {
+      method: "PATCH",
+      body: JSON.stringify({ decision: "approve" }),
+    }, adminSessionId);
+    expect(approval.status).toBe(200);
+    expect(approval.body.status).toBe("approved");
+    createdArticleIds.push(approval.body.articleId);
+
+    const publishedArticle = await db.select().from(knowledgeArticlesTable).where(and(
+      eq(knowledgeArticlesTable.id, approval.body.articleId),
+      eq(knowledgeArticlesTable.organizationId, organizationId),
+    ));
+    expect(publishedArticle[0]).toMatchObject({
+      title: `Close the service safely ${runId}`,
+      content: "Check that the service is stopped before maintenance.",
+      category: "Operations",
+    });
+    expect((await request("/api/knowledge-procedure-proposals", {}, adminSessionId)).body).toEqual([]);
+
+    const rejectedSubmission = await request("/api/knowledge-procedure-proposals", {
+      method: "POST",
+      body: JSON.stringify({
+        title: `Do not publish this procedure ${runId}`,
+        content: "This proposal should remain unpublished.",
+      }),
+    });
+    expect(rejectedSubmission.status).toBe(201);
+    createdProposalIds.push(rejectedSubmission.body.id);
+    const rejection = await request(`/api/knowledge-procedure-proposals/${rejectedSubmission.body.id}/review`, {
+      method: "PATCH",
+      body: JSON.stringify({ decision: "reject" }),
+    }, adminSessionId);
+    expect(rejection.status).toBe(200);
+    expect(rejection.body.status).toBe("rejected");
+    expect(await db.select().from(knowledgeArticlesTable).where(eq(
+      knowledgeArticlesTable.title,
+      `Do not publish this procedure ${runId}`,
+    ))).toEqual([]);
+  }, 30000);
+});

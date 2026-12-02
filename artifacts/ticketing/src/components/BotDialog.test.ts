@@ -2,6 +2,7 @@
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LanguageProvider } from '../contexts/LanguageContext';
 
 const chatRequests = vi.hoisted(() => ({
   bodies: [] as Array<Record<string, unknown>>,
@@ -59,6 +60,20 @@ function sessionWithLatestReply(reply: string, unableToHelp?: boolean) {
   }));
 }
 
+function sessionWithUnverifiedProcedureReply(reply: string, title: string) {
+  sessionStorage.setItem(sessionKey, JSON.stringify({
+    messages: [
+      { role: 'user', content: 'Come si risolve?' },
+      {
+        role: 'assistant',
+        content: reply,
+        unverifiedProcedures: [{ id: 42, title }],
+      },
+    ],
+    pendingAction: null,
+  }));
+}
+
 describe('BotDialog follow-up actions', () => {
   let host: HTMLDivElement;
   let root: Root;
@@ -67,11 +82,13 @@ describe('BotDialog follow-up actions', () => {
   const renderDialog = async () => {
     await act(async () => {
       root.render(
-        React.createElement(BotDialog, {
-          open: true,
-          onClose: vi.fn(),
-          onCreateTicket: vi.fn(),
-        }),
+        React.createElement(LanguageProvider, null,
+          React.createElement(BotDialog, {
+            open: true,
+            onClose: vi.fn(),
+            onCreateTicket: vi.fn(),
+          }),
+        ),
       );
     });
   };
@@ -87,6 +104,7 @@ describe('BotDialog follow-up actions', () => {
   beforeEach(async () => {
     chatRequests.bodies = [];
     chatRequests.responseEvent = 'data: {"content":"Ricevuto."}\n\ndata: [DONE]\n\n';
+    localStorage.setItem('lang', 'it');
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     originalScrollIntoView = Element.prototype.scrollIntoView;
     Element.prototype.scrollIntoView = vi.fn();
@@ -129,6 +147,7 @@ describe('BotDialog follow-up actions', () => {
     await act(async () => root.unmount());
     host.remove();
     sessionStorage.clear();
+    localStorage.removeItem('lang');
     if (originalScrollIntoView) {
       Element.prototype.scrollIntoView = originalScrollIntoView;
     } else {
@@ -173,6 +192,29 @@ describe('BotDialog follow-up actions', () => {
     expect(host.textContent).toContain('Apri ticket');
     expect(host.querySelector('[data-testid="button-bot-option-follow-up-yes"]')).toBeNull();
     expect(host.querySelector('[data-testid="button-bot-option-follow-up-no"]')).toBeNull();
+  });
+
+  it.each([
+    ['it', 'Suggerimento basato su una procedura non verificata da un admin:'],
+    ['en', 'Suggestion based on a procedure not verified by an admin:'],
+  ] as const)('shows a deterministic unverified-procedure warning in %s', async (lang, warning) => {
+    localStorage.setItem('lang', lang);
+    sessionWithUnverifiedProcedureReply('Segui questa indicazione.', 'Procedura di prova');
+    await renderDialog();
+
+    expect(host.querySelector('[data-testid="alert-unverified-procedure"]')?.textContent).toContain(warning);
+    expect(host.querySelector('[data-testid="alert-unverified-procedure"]')?.textContent).toContain('Procedura di prova');
+  });
+
+  it('keeps the server-provided procedure warning on the streamed assistant response', async () => {
+    sessionWithLatestReply('Hai già provato a riavviare?');
+    chatRequests.responseEvent = 'data: {"content":"Ecco un suggerimento.","unverifiedProcedures":[{"id":7,"title":"Riavvio controllato"}]}\n\ndata: [DONE]\n\n';
+    await renderDialog();
+    await click('button-bot-option-follow-up-yes');
+
+    const warning = host.querySelector('[data-testid="alert-unverified-procedure"]');
+    expect(warning?.textContent).toContain('Riavvio controllato');
+    expect(warning?.textContent).toContain('non verificata da un admin');
   });
 
   it.each([

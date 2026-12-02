@@ -3,12 +3,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   db,
   knowledgeArticlesTable,
+  knowledgeProcedureProposalsTable,
   organizationsTable,
   usersTable,
 } from "@workspace/db";
 import { inArray } from "drizzle-orm";
 import { extractKeywords } from "./botKnowledge";
-import { searchKnowledgeArticles } from "./botKnowledgeSearch";
+import { searchKnowledgeArticles, searchKnowledgeProcedureProposals } from "./botKnowledgeSearch";
 
 const runId = randomUUID();
 let organizationId: number;
@@ -16,6 +17,7 @@ let otherOrganizationId: number;
 let creatorId: number;
 const organizationIds: number[] = [];
 const articleIds: number[] = [];
+const proposalIds: number[] = [];
 const userIds: number[] = [];
 
 describe("Albert knowledge-base article search", () => {
@@ -62,9 +64,38 @@ describe("Albert knowledge-base article search", () => {
       ])
       .returning({ id: knowledgeArticlesTable.id });
     articleIds.push(...articles.map((article) => article.id));
+
+    const proposals = await db
+      .insert(knowledgeProcedureProposalsTable)
+      .values([
+        {
+          organizationId,
+          title: `Proposed BTM1 Porto procedure ${runId}`,
+          content: "Pending procedure detail: PROPOSED-BTM1-PORTO.",
+          createdBy: creatorId,
+        },
+        {
+          organizationId: otherOrganizationId,
+          title: `Proposed BTM1 Porto procedure ${runId}`,
+          content: "Foreign pending procedure: FOREIGN-PROPOSED-BTM1-PORTO.",
+          createdBy: creatorId,
+        },
+        {
+          organizationId,
+          title: `Rejected BTM1 Porto procedure ${runId}`,
+          content: "Rejected detail: REJECTED-BTM1-PORTO.",
+          createdBy: creatorId,
+          status: "rejected",
+        },
+      ])
+      .returning({ id: knowledgeProcedureProposalsTable.id });
+    proposalIds.push(...proposals.map((proposal) => proposal.id));
   });
 
   afterAll(async () => {
+    if (proposalIds.length > 0) {
+      await db.delete(knowledgeProcedureProposalsTable).where(inArray(knowledgeProcedureProposalsTable.id, proposalIds));
+    }
     if (articleIds.length > 0) {
       await db.delete(knowledgeArticlesTable).where(inArray(knowledgeArticlesTable.id, articleIds));
     }
@@ -100,5 +131,18 @@ describe("Albert knowledge-base article search", () => {
 
     expect(results).toHaveLength(1);
     expect(results[0].content).not.toContain("FOREIGN-BTM1-PORTO");
+  });
+
+  it("returns only pending procedure proposals from the requesting organization", async () => {
+    const results = await searchKnowledgeProcedureProposals(
+      extractKeywords("BTM1 Porto"),
+      organizationId,
+    );
+
+    expect(results).toHaveLength(1);
+    expect(results[0].verified).toBe(false);
+    expect(results[0].title).toContain("Proposed BTM1 Porto procedure");
+    expect(results[0].content).not.toContain("FOREIGN-PROPOSED-BTM1-PORTO");
+    expect(results[0].content).not.toContain("REJECTED-BTM1-PORTO");
   });
 });

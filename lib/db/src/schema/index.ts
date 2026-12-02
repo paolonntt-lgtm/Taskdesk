@@ -16,6 +16,7 @@ export * from "./ticket_attachments";
 export * from "./ticket_drive_folders";
 export * from "./password_reset_tokens";
 export * from "./knowledge_articles";
+export * from "./knowledge_procedure_proposals";
 export * from "./sessions";
 export * from "./email_channels";
 export * from "./inbound_email_channels";

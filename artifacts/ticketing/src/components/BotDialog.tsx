@@ -1,10 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   Box, Typography, TextField, IconButton, Button, Popper, List, ListItem, ListItemButton, ListItemText,
-  Avatar, CircularProgress, Divider, Paper, Tooltip, Badge,
+  Avatar, CircularProgress, Divider, Paper, Tooltip, Badge, Alert, Dialog, DialogTitle, DialogContent, DialogActions,
 } from '@mui/material';
 import {
-  Send, Close, ConfirmationNumber, EditNote,
+  Send, Close, ConfirmationNumber, EditNote, Article,
   KeyboardArrowDown, KeyboardArrowUp, DeleteOutline, Fullscreen, FullscreenExit,
 } from '@mui/icons-material';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -23,6 +23,7 @@ interface Message {
   role: 'user' | 'assistant';
   content: string;
   outcome?: { unableToHelp: boolean };
+  unverifiedProcedures?: Array<{ id: number; title: string }>;
 }
 
 interface CreateTicketAction {
@@ -164,6 +165,7 @@ function MessageBubble({
   onOpenTicket,
   onViewTicket,
   openTicketLabel,
+  lang,
 }: {
   msg: Message;
   botName: string;
@@ -173,6 +175,7 @@ function MessageBubble({
   onOpenTicket?: () => void;
   onViewTicket?: (ticketId: number) => void;
   openTicketLabel?: string;
+  lang: 'it' | 'en';
 }) {
   const isUser = msg.role === 'user';
   const action = !isUser ? parseActionFromText(msg.content) : null;
@@ -270,6 +273,20 @@ function MessageBubble({
             )}
           </Box>
         )}
+        {!isUser && msg.unverifiedProcedures && msg.unverifiedProcedures.length > 0 && (
+          <Alert severity="warning" sx={{ mt: 1, borderRadius: 2 }} data-testid="alert-unverified-procedure">
+            <Typography variant="body2" fontWeight={700}>
+              {lang === 'it'
+                ? 'Suggerimento basato su una procedura non verificata da un admin:'
+                : 'Suggestion based on a procedure not verified by an admin:'}
+            </Typography>
+            <Typography variant="body2" component="ul" sx={{ mt: 0.5, mb: 0, pl: 2 }}>
+              {msg.unverifiedProcedures.map((procedure) => (
+                <li key={procedure.id}>{procedure.title}</li>
+              ))}
+            </Typography>
+          </Alert>
+        )}
       </Box>
     </Box>
   );
@@ -355,6 +372,12 @@ export default function BotDialog({ open, unreadCount = 0, onClose, onExpand, on
   const reportWizardLocationRef = useRef<string | null>(null);
   // Transitional state: user clicked "Fai il report" but still needs to pick a sede
   const [pickingLocation, setPickingLocation] = useState(false);
+  const [proposalDialogOpen, setProposalDialogOpen] = useState(false);
+  const [proposalTitle, setProposalTitle] = useState('');
+  const [proposalContent, setProposalContent] = useState('');
+  const [proposalCategory, setProposalCategory] = useState('');
+  const [proposalSubmitting, setProposalSubmitting] = useState(false);
+  const [proposalError, setProposalError] = useState(false);
 
   // Team reports panel: list of recent colleague reports with read status
   const [teamReports, setTeamReports] = useState<TeamReportItem[] | null>(null);
@@ -427,6 +450,13 @@ export default function BotDialog({ open, unreadCount = 0, onClose, onExpand, on
                   content: fullContent,
                   ...(parsed.outcome && typeof parsed.outcome.unableToHelp === 'boolean'
                     ? { outcome: { unableToHelp: parsed.outcome.unableToHelp } }
+                    : {}),
+                  ...(Array.isArray(parsed.unverifiedProcedures)
+                    ? {
+                        unverifiedProcedures: parsed.unverifiedProcedures
+                          .filter((procedure: any) => Number.isInteger(procedure?.id) && typeof procedure?.title === 'string')
+                          .map((procedure: any) => ({ id: procedure.id, title: procedure.title })),
+                      }
                     : {}),
                 };
                 return c;
@@ -802,6 +832,39 @@ export default function BotDialog({ open, unreadCount = 0, onClose, onExpand, on
     if (text) sendWithText(text);
   };
 
+  const submitProcedureProposal = async () => {
+    if (!proposalTitle.trim() || !proposalContent.trim() || proposalSubmitting) return;
+    setProposalSubmitting(true);
+    setProposalError(false);
+    try {
+      const response = await fetch('/api/knowledge-procedure-proposals', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: proposalTitle.trim(),
+          content: proposalContent.trim(),
+          category: proposalCategory.trim() || null,
+        }),
+      });
+      if (!response.ok) throw new Error('Proposal submission failed');
+      setMessages((prev) => [...prev, {
+        role: 'assistant',
+        content: lang === 'it'
+          ? 'Procedura inviata agli admin per la revisione. Albert può già usarla come suggerimento non verificato.'
+          : 'Procedure sent to admins for review. Albert can already use it as an unverified suggestion.',
+      }]);
+      setProposalTitle('');
+      setProposalContent('');
+      setProposalCategory('');
+      setProposalDialogOpen(false);
+    } catch {
+      setProposalError(true);
+    } finally {
+      setProposalSubmitting(false);
+    }
+  };
+
   const handleInputChange = (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const value = event.target.value;
     const cursor = event.target.selectionStart ?? value.length;
@@ -1093,6 +1156,7 @@ export default function BotDialog({ open, unreadCount = 0, onClose, onExpand, on
                     onOpenTicket={isLastAssistant && !isWelcome && !reportWizardActive && !isReportSummaryTurn && msg.outcome?.unableToHelp === true && pendingAction?.action !== 'view_ticket' ? () => sendWithText(lang === 'en' ? `open ${entityTerm.articleIndef} ${entityTerm.singularLower}` : `apri ${entityTerm.singularLower}`) : undefined}
                     onViewTicket={onViewTicket}
                     openTicketLabel={lang === 'it' ? `Apri ${entityTerm.singularLower}` : `Open ${entityTerm.articleIndef} ${entityTerm.singularLower}`}
+                    lang={lang}
                   />
                 );
               })}
@@ -1446,6 +1510,23 @@ export default function BotDialog({ open, unreadCount = 0, onClose, onExpand, on
             )}
 
             <Divider />
+            {user && !reportWizardActive && !noteModeActive && (
+              <Box sx={{ px: 2, pt: 1 }}>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<Article fontSize="small" />}
+                  onClick={() => {
+                    setProposalError(false);
+                    setProposalDialogOpen(true);
+                  }}
+                  disabled={loading}
+                  sx={{ borderRadius: 2, textTransform: 'none' }}
+                >
+                  {lang === 'it' ? 'Proponi procedura' : 'Suggest a procedure'}
+                </Button>
+              </Box>
+            )}
             <Box sx={{ px: 2, py: 1.5, display: 'flex', gap: 1, alignItems: 'flex-end' }}>
               <Box ref={inputShellRef} sx={{ flex: 1, minWidth: 0 }}>
                 <TextField
@@ -1520,6 +1601,65 @@ export default function BotDialog({ open, unreadCount = 0, onClose, onExpand, on
             </Box>
           </>
         )}
+        <Dialog open={proposalDialogOpen} onClose={() => !proposalSubmitting && setProposalDialogOpen(false)} maxWidth="sm" fullWidth>
+          <DialogTitle>{lang === 'it' ? 'Proponi una procedura' : 'Suggest a procedure'}</DialogTitle>
+          <DialogContent>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              {lang === 'it'
+                ? 'La proposta sarà condivisa con la tua organizzazione e resterà indicata come non verificata finché un admin non la approva.'
+                : 'Your proposal will be shared with your organization and marked unverified until an admin approves it.'}
+            </Typography>
+            {proposalError && (
+              <Alert severity="error" sx={{ mb: 2 }}>
+                {lang === 'it' ? 'Impossibile inviare la proposta. Riprova.' : 'Could not submit the proposal. Please try again.'}
+              </Alert>
+            )}
+            <Box display="flex" flexDirection="column" gap={2} pt={0.5}>
+              <TextField
+                autoFocus
+                label={lang === 'it' ? 'Titolo' : 'Title'}
+                value={proposalTitle}
+                onChange={(event) => setProposalTitle(event.target.value)}
+                inputProps={{ maxLength: 300 }}
+                required
+                fullWidth
+              />
+              <TextField
+                label={lang === 'it' ? 'Procedura' : 'Procedure'}
+                value={proposalContent}
+                onChange={(event) => setProposalContent(event.target.value)}
+                multiline
+                minRows={5}
+                maxRows={12}
+                inputProps={{ maxLength: 20000 }}
+                required
+                fullWidth
+              />
+              <TextField
+                label={lang === 'it' ? 'Categoria (opzionale)' : 'Category (optional)'}
+                value={proposalCategory}
+                onChange={(event) => setProposalCategory(event.target.value)}
+                inputProps={{ maxLength: 100 }}
+                fullWidth
+              />
+            </Box>
+          </DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2 }}>
+            <Button onClick={() => setProposalDialogOpen(false)} disabled={proposalSubmitting}>
+              {lang === 'it' ? 'Annulla' : 'Cancel'}
+            </Button>
+            <Button
+              variant="contained"
+              onClick={submitProcedureProposal}
+              disabled={proposalSubmitting || !proposalTitle.trim() || !proposalContent.trim()}
+              startIcon={proposalSubmitting ? <CircularProgress size={16} color="inherit" /> : <Send />}
+            >
+              {proposalSubmitting
+                ? (lang === 'it' ? 'Invio…' : 'Sending…')
+                : (lang === 'it' ? 'Invia proposta' : 'Submit proposal')}
+            </Button>
+          </DialogActions>
+        </Dialog>
       </Paper>
     </Box>
   );

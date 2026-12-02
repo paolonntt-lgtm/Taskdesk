@@ -710,6 +710,25 @@ export async function runAppMigrations(): Promise<void> {
       CREATE INDEX IF NOT EXISTS gym_access_events_org_person_idx
         ON gym_access_events (organization_id, person_name);
     `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS knowledge_procedure_proposals (
+        id SERIAL PRIMARY KEY,
+        organization_id INTEGER NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        content TEXT NOT NULL,
+        category TEXT,
+        status TEXT NOT NULL DEFAULT 'pending',
+        created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        reviewed_at TIMESTAMPTZ,
+        knowledge_article_id INTEGER REFERENCES knowledge_articles(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS knowledge_procedure_proposals_org_status_idx
+        ON knowledge_procedure_proposals (organization_id, status);
+      CREATE INDEX IF NOT EXISTS knowledge_procedure_proposals_fts_idx
+        ON knowledge_procedure_proposals USING GIN (to_tsvector('italian', title || ' ' || content));
+    `);
 
     logger.info("App migrations completed");
   } catch (err) {

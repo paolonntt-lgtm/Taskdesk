@@ -3,6 +3,7 @@ import {
   extractKeywords,
   formatKnowledgeArticles,
   getDeviceKnowledgeGuidance,
+  getProcedureVerificationGuidance,
 } from "./botKnowledge";
 
 const aliasArticle = {
@@ -48,5 +49,21 @@ describe("Albert knowledge-base guidance", () => {
   it("renders no knowledge-base section when no article was found", () => {
     expect(formatKnowledgeArticles([], "it")).toBe("");
     expect(formatKnowledgeArticles([], "en")).toBe("");
+  });
+
+  it("labels pending procedures separately from admin-approved articles in both languages", () => {
+    const entries = [
+      { title: "Approved", content: "Verified content", verified: true },
+      { title: "Pending", content: "Proposed content", verified: false },
+    ];
+    const italian = formatKnowledgeArticles(entries, "it");
+    const english = formatKnowledgeArticles(entries, "en");
+
+    expect(italian).toContain("[VERIFICATA] \"Approved\"");
+    expect(italian).toContain("NON VERIFICATA — IN ATTESA DI REVISIONE ADMIN");
+    expect(english).toContain("[VERIFIED] \"Approved\"");
+    expect(english).toContain("UNVERIFIED — PENDING ADMIN REVIEW");
+    expect(getProcedureVerificationGuidance("it")).toContain("specifica sempre chiaramente");
+    expect(getProcedureVerificationGuidance("en")).toContain("always state clearly");
   });
 });
