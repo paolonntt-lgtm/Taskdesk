@@ -112,6 +112,26 @@ describe("knowledge procedure proposal review", () => {
   });
 
   it("submits proposals as an authenticated user and restricts review to same-organization admins", async () => {
+    const directArticle = await request("/api/knowledge-articles", {
+      method: "POST",
+      body: JSON.stringify({
+        title: `Direct admin procedure ${runId}`,
+        content: "Added directly by an administrator.",
+      }),
+    }, adminSessionId);
+    expect(directArticle.status).toBe(201);
+    createdArticleIds.push(directArticle.body.id);
+
+    const otherOrgArticle = await request("/api/knowledge-articles", {
+      method: "POST",
+      body: JSON.stringify({
+        title: `Other organization procedure ${runId}`,
+        content: "This article belongs to another organization.",
+      }),
+    }, otherAdminSessionId);
+    expect(otherOrgArticle.status).toBe(201);
+    createdArticleIds.push(otherOrgArticle.body.id);
+
     const submission = await request("/api/knowledge-procedure-proposals", {
       method: "POST",
       body: JSON.stringify({
@@ -161,6 +181,53 @@ describe("knowledge procedure proposal review", () => {
       content: "Check that the service is stopped before maintenance.",
       category: "Operations",
     });
+
+    const articles = await request("/api/knowledge-articles", {}, adminSessionId);
+    expect(articles.status).toBe(200);
+    expect(articles.body).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: directArticle.body.id,
+        source: "admin",
+        reviewerName: null,
+        reviewedAt: null,
+      }),
+      expect.objectContaining({
+        id: approval.body.articleId,
+        source: "proposal",
+        reviewerName: "Knowledge Proposal Admin",
+        reviewedAt: expect.any(String),
+      }),
+    ]));
+    expect(articles.body).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: otherOrgArticle.body.id }),
+    ]));
+    const otherOrgArticles = await request("/api/knowledge-articles", {}, otherAdminSessionId);
+    expect(otherOrgArticles.status).toBe(200);
+    expect(otherOrgArticles.body).toEqual([
+      expect.objectContaining({
+        id: otherOrgArticle.body.id,
+        source: "admin",
+      }),
+    ]);
+
+    const editedApprovedArticle = await request(`/api/knowledge-articles/${approval.body.articleId}`, {
+      method: "PUT",
+      body: JSON.stringify({
+        title: `Updated approved procedure ${runId}`,
+        content: "Updated content after approval.",
+        category: "Operations",
+      }),
+    }, adminSessionId);
+    expect(editedApprovedArticle.status).toBe(200);
+    const articlesAfterEdit = await request("/api/knowledge-articles", {}, adminSessionId);
+    expect(articlesAfterEdit.body).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: approval.body.articleId,
+        source: "proposal",
+        reviewerName: "Knowledge Proposal Admin",
+        reviewedAt: expect.any(String),
+      }),
+    ]));
     expect((await request("/api/knowledge-procedure-proposals", {}, adminSessionId)).body).toEqual([]);
 
     const rejectedSubmission = await request("/api/knowledge-procedure-proposals", {

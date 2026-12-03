@@ -2667,6 +2667,9 @@ interface KbArticle {
   category: string | null;
   createdAt: string;
   updatedAt: string;
+  source: 'admin' | 'proposal';
+  reviewerName: string | null;
+  reviewedAt: string | null;
 }
 
 interface KbProcedureProposal {
@@ -2679,7 +2682,7 @@ interface KbProcedureProposal {
 }
 
 function KnowledgeBaseTab() {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [articles, setArticles] = useState<KbArticle[]>([]);
   const [proposals, setProposals] = useState<KbProcedureProposal[]>([]);
   const [loading, setLoading] = useState(true);
@@ -2948,6 +2951,24 @@ function KnowledgeBaseTab() {
                 <Article sx={{ color: 'primary.main', mt: 0.25, flexShrink: 0 }} />
                 <Box flex={1} minWidth={0}>
                   <Typography variant="subtitle2" fontWeight={700} noWrap>{a.title}</Typography>
+                  <Chip
+                    label={a.source === 'proposal' ? t.settings.kbApprovedProposal : t.settings.kbDirectlyAdded}
+                    size="small"
+                    color={a.source === 'proposal' ? 'success' : 'default'}
+                    variant="outlined"
+                    sx={{ mt: 0.5, height: 20, fontSize: '0.7rem' }}
+                  />
+                  {a.source === 'proposal' && a.reviewedAt && (
+                    <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.25 }}>
+                      {t.settings.kbReviewedBy(
+                        a.reviewerName ?? t.settings.kbReviewerUnavailable,
+                        new Intl.DateTimeFormat(lang === 'it' ? 'it-IT' : 'en-US', {
+                          dateStyle: 'medium',
+                          timeStyle: 'short',
+                        }).format(new Date(a.reviewedAt)),
+                      )}
+                    </Typography>
+                  )}
                   {a.category && (
                     <Chip label={a.category} size="small" sx={{ mt: 0.5, mb: 0.5, height: 20, fontSize: '0.7rem' }} />
                   )}

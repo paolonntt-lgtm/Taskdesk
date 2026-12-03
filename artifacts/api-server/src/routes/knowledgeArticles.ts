@@ -16,11 +16,32 @@ router.get("/knowledge-articles", requireAuth, requireAdmin, async (req, res): P
   const currentUser = (req as any).currentUser;
   const orgId = currentUser.organizationId;
 
-  const articles = await db
-    .select()
+  const rows = await db
+    .select({
+      article: knowledgeArticlesTable,
+      proposalId: knowledgeProcedureProposalsTable.id,
+      reviewerName: usersTable.name,
+      reviewedAt: knowledgeProcedureProposalsTable.reviewedAt,
+    })
     .from(knowledgeArticlesTable)
+    .leftJoin(
+      knowledgeProcedureProposalsTable,
+      and(
+        eq(knowledgeProcedureProposalsTable.knowledgeArticleId, knowledgeArticlesTable.id),
+        eq(knowledgeProcedureProposalsTable.organizationId, knowledgeArticlesTable.organizationId),
+        eq(knowledgeProcedureProposalsTable.status, "approved"),
+      ),
+    )
+    .leftJoin(usersTable, eq(usersTable.id, knowledgeProcedureProposalsTable.reviewedBy))
     .where(orgId != null ? eq(knowledgeArticlesTable.organizationId, orgId) : sql`organization_id IS NULL`)
     .orderBy(sql`${knowledgeArticlesTable.updatedAt} DESC`);
+
+  const articles = rows.map(({ article, proposalId, reviewerName, reviewedAt }) => ({
+    ...article,
+    source: proposalId == null ? "admin" : "proposal",
+    reviewerName,
+    reviewedAt,
+  }));
 
   res.json(articles);
 });
