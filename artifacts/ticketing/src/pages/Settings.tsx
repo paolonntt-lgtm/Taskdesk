@@ -2691,6 +2691,7 @@ function KnowledgeBaseTab() {
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<KbArticle | null>(null);
+  const [editingProposal, setEditingProposal] = useState<KbProcedureProposal | null>(null);
   const [formTitle, setFormTitle] = useState('');
   const [formContent, setFormContent] = useState('');
   const [formCategory, setFormCategory] = useState('');
@@ -2783,8 +2784,19 @@ function KnowledgeBaseTab() {
     }
   };
 
+  const openEditProposal = (proposal: KbProcedureProposal) => {
+    setEditing(null);
+    setEditingProposal(proposal);
+    setFormTitle(proposal.title);
+    setFormContent(proposal.content);
+    setFormCategory(proposal.category ?? '');
+    setFromPdf(false);
+    setDialogOpen(true);
+  };
+
   const openAdd = () => {
     setEditing(null);
+    setEditingProposal(null);
     setFormTitle('');
     setFormContent('');
     setFormCategory('');
@@ -2794,6 +2806,7 @@ function KnowledgeBaseTab() {
 
   const openEdit = (article: KbArticle) => {
     setEditing(article);
+    setEditingProposal(null);
     setFormTitle(article.title);
     setFormContent(article.content);
     setFormCategory(article.category ?? '');
@@ -2807,8 +2820,13 @@ function KnowledgeBaseTab() {
     setMsg(null);
     try {
       const url = editing ? `/api/knowledge-articles/${editing.id}` : '/api/knowledge-articles';
-      const method = editing ? 'PUT' : 'POST';
-      const res = await fetch(url, {
+      const proposalEdit = editingProposal;
+      const isProposalEdit = proposalEdit !== null;
+      const targetUrl = proposalEdit
+        ? `/api/knowledge-procedure-proposals/${proposalEdit.id}`
+        : url;
+      const method = isProposalEdit ? 'PATCH' : editing ? 'PUT' : 'POST';
+      const res = await fetch(targetUrl, {
         method,
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -2816,11 +2834,27 @@ function KnowledgeBaseTab() {
           title: formTitle.trim(),
           content: formContent.trim(),
           category: formCategory.trim() || null,
+          ...(proposalEdit ? {
+            expected: {
+              title: proposalEdit.title,
+              content: proposalEdit.content,
+              category: proposalEdit.category,
+            },
+          } : {}),
         }),
       });
+      if (isProposalEdit && res.status === 409) {
+        setMsg({ type: 'error', text: t.settings.kbProposalConflict });
+        await load();
+        return;
+      }
       if (!res.ok) throw new Error();
-      setMsg({ type: 'success', text: t.settings.kbSaved });
+      setMsg({
+        type: 'success',
+        text: isProposalEdit ? t.settings.kbProposalSaved : t.settings.kbSaved,
+      });
       setDialogOpen(false);
+      setEditingProposal(null);
       await load();
     } catch {
       setMsg({ type: 'error', text: t.settings.kbError });
@@ -2883,6 +2917,15 @@ function KnowledgeBaseTab() {
                       {proposal.content}
                     </Typography>
                     <Box display="flex" gap={1} mt={1.5} flexWrap="wrap">
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        startIcon={<EditOutlined />}
+                        disabled={reviewingId !== null}
+                        onClick={() => openEditProposal(proposal)}
+                      >
+                        {t.settings.kbEditProposal}
+                      </Button>
                       <Button
                         size="small"
                         variant="contained"
@@ -2998,9 +3041,11 @@ function KnowledgeBaseTab() {
       )}
 
       {/* Add/Edit Dialog */}
-      <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} maxWidth="sm" fullWidth PaperProps={{ sx: { borderRadius: 3 } }}>
+      <Dialog open={dialogOpen} onClose={() => { setDialogOpen(false); setEditingProposal(null); }} maxWidth="sm" fullWidth PaperProps={{ sx: { borderRadius: 3 } }}>
         <DialogTitle sx={{ pb: 1 }}>
-          {editing ? t.settings.kbEditArticle : t.settings.kbAddArticle}
+          {editingProposal
+            ? t.settings.kbEditProposal
+            : editing ? t.settings.kbEditArticle : t.settings.kbAddArticle}
         </DialogTitle>
         <DialogContent>
           <Box display="flex" flexDirection="column" gap={2} pt={1}>
@@ -3032,7 +3077,7 @@ function KnowledgeBaseTab() {
           </Box>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setDialogOpen(false)} disabled={saving}>{t.settings.kbCancel}</Button>
+          <Button onClick={() => { setDialogOpen(false); setEditingProposal(null); }} disabled={saving}>{t.settings.kbCancel}</Button>
           <Button
             variant="contained"
             onClick={saveArticle}

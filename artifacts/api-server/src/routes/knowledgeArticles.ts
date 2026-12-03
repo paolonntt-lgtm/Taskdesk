@@ -199,6 +199,76 @@ router.get("/knowledge-procedure-proposals", requireAuth, requireAdmin, async (r
 
 const ReviewBody = z.object({ decision: z.enum(["approve", "reject"]) });
 
+const EditProposalBody = z.object({
+  title: z.string().trim().min(1).max(300),
+  content: z.string().trim().min(1).max(20000),
+  category: z.string().trim().max(100).nullable(),
+  expected: z.object({
+    title: z.string(),
+    content: z.string(),
+    category: z.string().nullable(),
+  }),
+});
+
+router.patch("/knowledge-procedure-proposals/:id", requireAuth, requireAdmin, async (req, res): Promise<void> => {
+  const currentUser = (req as any).currentUser;
+  const orgId = currentUser.organizationId;
+  const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const id = Number(rawId);
+  const parsed = EditProposalBody.safeParse(req.body);
+  if (!Number.isInteger(id) || id <= 0 || !parsed.success) {
+    res.status(400).json({ error: "Invalid request" });
+    return;
+  }
+
+  const result = await db.transaction(async (tx) => {
+    const [proposal] = await tx
+      .select()
+      .from(knowledgeProcedureProposalsTable)
+      .where(and(
+        eq(knowledgeProcedureProposalsTable.id, id),
+        eq(knowledgeProcedureProposalsTable.organizationId, orgId),
+      ))
+      .for("update");
+    if (!proposal) return { kind: "not-found" as const };
+    if (proposal.status !== "pending") return { kind: "conflict" as const };
+
+    if (
+      proposal.title !== parsed.data.expected.title
+      || proposal.content !== parsed.data.expected.content
+      || proposal.category !== parsed.data.expected.category
+    ) {
+      return { kind: "conflict" as const };
+    }
+
+    const [updated] = await tx
+      .update(knowledgeProcedureProposalsTable)
+      .set({
+        title: parsed.data.title,
+        content: parsed.data.content,
+        category: parsed.data.category?.trim() || null,
+      })
+      .where(eq(knowledgeProcedureProposalsTable.id, id))
+      .returning({
+        id: knowledgeProcedureProposalsTable.id,
+        title: knowledgeProcedureProposalsTable.title,
+        content: knowledgeProcedureProposalsTable.content,
+        category: knowledgeProcedureProposalsTable.category,
+      });
+    return { kind: "updated" as const, proposal: updated };
+  });
+
+  if (result.kind === "not-found") {
+    res.status(404).json({ error: "Pending proposal not found" });
+    return;
+  }
+  if (result.kind === "conflict") {
+    res.status(409).json({ error: "Proposal changed since it was loaded" });
+    return;
+  }
+  res.json(result.proposal);
+});
+
 router.patch("/knowledge-procedure-proposals/:id/review", requireAuth, requireAdmin, async (req, res): Promise<void> => {
   const currentUser = (req as any).currentUser;
   const orgId = currentUser.organizationId;

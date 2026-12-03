@@ -158,6 +158,81 @@ describe("knowledge procedure proposal review", () => {
       category: "Operations",
     });
 
+    const unauthorizedEdit = await request(`/api/knowledge-procedure-proposals/${submission.body.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        title: "Unauthorized edit",
+        content: "This should not be saved.",
+        category: null,
+        expected: {
+          title: queue.body[0].title,
+          content: queue.body[0].content,
+          category: queue.body[0].category,
+        },
+      }),
+    }, userSessionId);
+    expect(unauthorizedEdit.status).toBe(403);
+
+    const crossOrgEdit = await request(`/api/knowledge-procedure-proposals/${submission.body.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        title: "Cross-organization edit",
+        content: "This should not be saved.",
+        category: null,
+        expected: {
+          title: queue.body[0].title,
+          content: queue.body[0].content,
+          category: queue.body[0].category,
+        },
+      }),
+    }, otherAdminSessionId);
+    expect(crossOrgEdit.status).toBe(404);
+
+    const staleEdit = await request(`/api/knowledge-procedure-proposals/${submission.body.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        title: "Stale version",
+        content: "This must not overwrite a newer edit.",
+        category: null,
+        expected: {
+          title: "A title loaded before the latest version",
+          content: queue.body[0].content,
+          category: queue.body[0].category,
+        },
+      }),
+    }, adminSessionId);
+    expect(staleEdit.status).toBe(409);
+
+    const editedProposal = await request(`/api/knowledge-procedure-proposals/${submission.body.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        title: `Corrected service shutdown ${runId}`,
+        content: "Verify the service is fully stopped before beginning maintenance.",
+        category: "Maintenance",
+        expected: {
+          title: queue.body[0].title,
+          content: queue.body[0].content,
+          category: queue.body[0].category,
+        },
+      }),
+    }, adminSessionId);
+    expect(editedProposal.status).toBe(200);
+    expect(editedProposal.body).toMatchObject({
+      title: `Corrected service shutdown ${runId}`,
+      content: "Verify the service is fully stopped before beginning maintenance.",
+      category: "Maintenance",
+    });
+    const pendingAfterEdit = await db.select().from(knowledgeProcedureProposalsTable).where(
+      eq(knowledgeProcedureProposalsTable.id, submission.body.id),
+    );
+    expect(pendingAfterEdit[0]).toMatchObject({
+      status: "pending",
+      createdBy: userId,
+      title: `Corrected service shutdown ${runId}`,
+      content: "Verify the service is fully stopped before beginning maintenance.",
+      category: "Maintenance",
+    });
+
     const crossOrgReview = await request(`/api/knowledge-procedure-proposals/${submission.body.id}/review`, {
       method: "PATCH",
       body: JSON.stringify({ decision: "approve" }),
@@ -172,14 +247,30 @@ describe("knowledge procedure proposal review", () => {
     expect(approval.body.status).toBe("approved");
     createdArticleIds.push(approval.body.articleId);
 
+    const editAfterApproval = await request(`/api/knowledge-procedure-proposals/${submission.body.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        title: "Changed after approval",
+        content: "This edit must not change the published article.",
+        category: "Operations",
+        expected: {
+          title: `Corrected service shutdown ${runId}`,
+          content: "Verify the service is fully stopped before beginning maintenance.",
+          category: "Maintenance",
+        },
+      }),
+    }, adminSessionId);
+    expect(editAfterApproval.status).toBe(409);
+
     const publishedArticle = await db.select().from(knowledgeArticlesTable).where(and(
       eq(knowledgeArticlesTable.id, approval.body.articleId),
       eq(knowledgeArticlesTable.organizationId, organizationId),
     ));
     expect(publishedArticle[0]).toMatchObject({
-      title: `Close the service safely ${runId}`,
-      content: "Check that the service is stopped before maintenance.",
-      category: "Operations",
+      title: `Corrected service shutdown ${runId}`,
+      content: "Verify the service is fully stopped before beginning maintenance.",
+      category: "Maintenance",
+      createdBy: userId,
     });
 
     const articles = await request("/api/knowledge-articles", {}, adminSessionId);
