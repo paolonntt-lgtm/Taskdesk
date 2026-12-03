@@ -3,6 +3,7 @@
 import React from "react";
 import { FlexWidget, TextWidget } from "react-native-android-widget";
 import type { MobileWidgetSummary } from "@workspace/api-client-react";
+import { translations } from "@/i18n/translations";
 
 export const EMPTY_TICKET_WIDGET: MobileWidgetSummary = {
   openCount: 0,
@@ -12,6 +13,7 @@ export const EMPTY_TICKET_WIDGET: MobileWidgetSummary = {
 };
 
 export type TicketWidgetLanguage = "it" | "en";
+export type TicketWidgetMode = "open" | "assigned";
 const OPEN_TICKETS_URI = "mobile:///tickets?status=open";
 const ASSIGNED_TICKETS_URI = "mobile:///tickets?assignedTo=me";
 
@@ -48,7 +50,7 @@ function TicketSection({
         <TextWidget text={String(count)} style={{ color: "#0F62FE", fontSize: 18, fontWeight: "700" }} />
       </FlexWidget>
       {tickets.length === 0 ? (
-        <TextWidget text={language === "it" ? "Nessun ticket" : "No tickets"} style={{ color: "#64748B", fontSize: 11, marginTop: 6 }} />
+        <TextWidget text={translations[language].profile.widgetNoTickets} style={{ color: "#64748B", fontSize: 11, marginTop: 6 }} />
       ) : tickets.slice(0, 2).map((ticket) => (
         <TextWidget
           key={ticket.id}
@@ -65,10 +67,14 @@ function TicketSection({
 export function TaskDeskTicketsWidget({
   summary,
   language,
+  mode,
 }: {
   summary: MobileWidgetSummary;
   language: TicketWidgetLanguage;
+  mode: TicketWidgetMode;
 }) {
+  const copy = translations[language].profile;
+  const isOpenMode = mode === "open";
   return (
     <FlexWidget
       style={{
@@ -83,11 +89,26 @@ export function TaskDeskTicketsWidget({
     >
       <FlexWidget style={{ flexDirection: "row", alignItems: "center", marginBottom: 8 }}>
         <TextWidget text="TaskDesk" style={{ color: "#0F62FE", fontSize: 15, fontWeight: "700" }} />
-        <TextWidget text={language === "it" ? "  ·  I tuoi ticket" : "  ·  Your tickets"} style={{ color: "#64748B", fontSize: 11 }} />
+        <TextWidget text={`  ·  ${copy.widgetHeader}`} style={{ color: "#64748B", fontSize: 11 }} />
       </FlexWidget>
-      <FlexWidget style={{ flex: 1, flexDirection: "row", flexGap: 8 }}>
-        <TicketSection title={language === "it" ? "Aperti" : "Open"} count={summary.openCount} tickets={summary.openTickets} uri={OPEN_TICKETS_URI} language={language} />
-        <TicketSection title={language === "it" ? "Assegnati a me" : "Assigned to me"} count={summary.assignedCount} tickets={summary.assignedTickets} uri={ASSIGNED_TICKETS_URI} language={language} />
+      <FlexWidget style={{ flex: 1, flexDirection: "column" }}>
+        {isOpenMode ? (
+          <TicketSection
+            title={copy.widgetOpenTickets}
+            count={summary.openCount}
+            tickets={summary.openTickets}
+            uri={OPEN_TICKETS_URI}
+            language={language}
+          />
+        ) : (
+          <TicketSection
+            title={copy.widgetAssignedTickets}
+            count={summary.assignedCount}
+            tickets={summary.assignedTickets}
+            uri={ASSIGNED_TICKETS_URI}
+            language={language}
+          />
+        )}
       </FlexWidget>
     </FlexWidget>
   );

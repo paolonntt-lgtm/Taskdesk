@@ -15,6 +15,13 @@ import { useThemePreference, type ThemePreference } from "@/contexts/ThemeContex
 import { Lang } from "@/i18n/translations";
 import * as Haptics from "expo-haptics";
 import { apiGet, apiPatch, apiPost, getUserAvatarQueryKey } from "@/utils/api";
+import {
+  getTicketsWidgetMode,
+  isTicketsWidgetAvailable,
+  refreshTicketsWidget,
+  setTicketsWidgetMode,
+} from "@/utils/ticketsWidget";
+import type { TicketWidgetMode } from "@/components/TaskDeskTicketsWidget";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useAddWorkspaceMember,
@@ -49,6 +56,10 @@ export default function ProfileScreen() {
   const [workspaceInviteError, setWorkspaceInviteError] = useState<string | null>(null);
   const [workspaceInviteNotice, setWorkspaceInviteNotice] = useState<string | null>(null);
   const [savingThemePreference, setSavingThemePreference] = useState(false);
+  const [ticketWidgetMode, setTicketWidgetModeState] = useState<TicketWidgetMode>("open");
+  const [ticketWidgetModeLoaded, setTicketWidgetModeLoaded] = useState(false);
+  const [savingTicketWidgetMode, setSavingTicketWidgetMode] = useState(false);
+  const showTicketWidgetSetting = Platform.OS === "android" && isTicketsWidgetAvailable();
   const [mediaPermission, requestMediaPermission] = ImagePicker.useMediaLibraryPermissions();
   const activeWorkspaceId = user?.activeWorkspaceId ?? user?.organizationId ?? null;
   const workspacePeopleEnabled = user?.isSharedWorkspace === true &&
@@ -78,6 +89,14 @@ export default function ProfileScreen() {
     enabled: user?.organizationId != null,
   });
 
+  React.useEffect(() => {
+    if (!showTicketWidgetSetting) return;
+    getTicketsWidgetMode()
+      .then(setTicketWidgetModeState)
+      .catch(() => {})
+      .finally(() => setTicketWidgetModeLoaded(true));
+  }, [showTicketWidgetSetting]);
+
   const handleThemePreferenceChange = async (nextPreference: ThemePreference) => {
     if (nextPreference === themePreference || savingThemePreference) return;
     setSavingThemePreference(true);
@@ -87,6 +106,20 @@ export default function ProfileScreen() {
       Alert.alert(t.profile.themeSaveError);
     } finally {
       setSavingThemePreference(false);
+    }
+  };
+
+  const handleTicketWidgetModeChange = async (nextMode: TicketWidgetMode) => {
+    if (nextMode === ticketWidgetMode || savingTicketWidgetMode) return;
+    setSavingTicketWidgetMode(true);
+    try {
+      await setTicketsWidgetMode(nextMode);
+      setTicketWidgetModeState(nextMode);
+      await refreshTicketsWidget();
+    } catch {
+      Alert.alert(t.profile.widgetSaveError);
+    } finally {
+      setSavingTicketWidgetMode(false);
     }
   };
 
@@ -633,6 +666,50 @@ export default function ProfileScreen() {
             })}
           </View>
         </View>
+        {showTicketWidgetSetting ? (
+          <View style={s.themeSetting} testID="profile-ticket-widget-setting">
+            <View style={s.widgetSettingCopy}>
+              <Text style={s.infoLabel}>{t.profile.widgetSetting}</Text>
+              <Text style={s.widgetSettingDescription}>{t.profile.widgetSettingDescription}</Text>
+            </View>
+            <View style={s.themeOptions} accessibilityRole="radiogroup">
+              {[
+                { value: "open" as const, label: t.profile.widgetOpenTickets },
+                { value: "assigned" as const, label: t.profile.widgetAssignedTickets },
+              ].map((option) => {
+                const selected = ticketWidgetMode === option.value;
+                const disabled = !ticketWidgetModeLoaded || savingTicketWidgetMode;
+                return (
+                  <TouchableOpacity
+                    key={option.value}
+                    style={[
+                      s.themeOption,
+                      selected && s.themeOptionActive,
+                      disabled && s.themeOptionDisabled,
+                    ]}
+                    onPress={() => void handleTicketWidgetModeChange(option.value)}
+                    disabled={disabled}
+                    activeOpacity={0.75}
+                    accessibilityRole="radio"
+                    accessibilityLabel={option.label}
+                    accessibilityState={{ checked: selected, disabled }}
+                    testID={`profile-ticket-widget-${option.value}`}
+                  >
+                    <Text
+                      style={[
+                        s.themeOptionText,
+                        selected && s.themeOptionTextActive,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {option.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
       </View>
 
       <View style={s.card}>
@@ -981,6 +1058,11 @@ const styles = (colors: ReturnType<typeof useColors>) =>
       borderTopWidth: 1, borderTopColor: colors.border,
     },
     themeOptions: { flexDirection: "row", gap: 7 },
+    widgetSettingCopy: { gap: 4 },
+    widgetSettingDescription: {
+      color: colors.mutedForeground, fontSize: 12, lineHeight: 17,
+      fontFamily: "Inter_400Regular",
+    },
     themeOption: {
       flex: 1, minHeight: 40, flexDirection: "row", alignItems: "center",
       justifyContent: "center", gap: 5, paddingHorizontal: 5,
