@@ -2668,6 +2668,7 @@ interface KbArticle {
   createdAt: string;
   updatedAt: string;
   source: 'admin' | 'proposal';
+  proposerName: string | null;
   reviewerName: string | null;
   reviewedAt: string | null;
 }
@@ -3001,6 +3002,11 @@ function KnowledgeBaseTab() {
                     variant="outlined"
                     sx={{ mt: 0.5, height: 20, fontSize: '0.7rem' }}
                   />
+                  {a.source === 'proposal' && (
+                    <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.25 }}>
+                      {t.settings.kbProposedBy(a.proposerName ?? t.settings.kbProposerUnavailable)}
+                    </Typography>
+                  )}
                   {a.source === 'proposal' && a.reviewedAt && (
                     <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.25 }}>
                       {t.settings.kbReviewedBy(

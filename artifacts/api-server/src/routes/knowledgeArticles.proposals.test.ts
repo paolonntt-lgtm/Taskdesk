@@ -273,20 +273,47 @@ describe("knowledge procedure proposal review", () => {
       createdBy: userId,
     });
 
+    const [organizationArticle] = await db.insert(knowledgeArticlesTable).values({
+      organizationId,
+      title: `Procedure with a foreign author reference ${runId}`,
+      content: "This fixture verifies proposer names stay organization-scoped.",
+      createdBy: adminId,
+    }).returning({ id: knowledgeArticlesTable.id });
+    createdArticleIds.push(organizationArticle.id);
+    const [foreignAuthorProposal] = await db.insert(knowledgeProcedureProposalsTable).values({
+      organizationId,
+      title: `Procedure with a foreign author reference ${runId}`,
+      content: "This fixture verifies proposer names stay organization-scoped.",
+      status: "approved",
+      createdBy: otherAdminId,
+      reviewedBy: adminId,
+      reviewedAt: new Date(),
+      knowledgeArticleId: organizationArticle.id,
+    }).returning({ id: knowledgeProcedureProposalsTable.id });
+    createdProposalIds.push(foreignAuthorProposal.id);
+
     const articles = await request("/api/knowledge-articles", {}, adminSessionId);
     expect(articles.status).toBe(200);
     expect(articles.body).toEqual(expect.arrayContaining([
       expect.objectContaining({
         id: directArticle.body.id,
         source: "admin",
+        proposerName: null,
         reviewerName: null,
         reviewedAt: null,
       }),
       expect.objectContaining({
         id: approval.body.articleId,
         source: "proposal",
+        proposerName: "Knowledge Proposal User",
         reviewerName: "Knowledge Proposal Admin",
         reviewedAt: expect.any(String),
+      }),
+      expect.objectContaining({
+        id: organizationArticle.id,
+        source: "proposal",
+        proposerName: null,
+        reviewerName: "Knowledge Proposal Admin",
       }),
     ]));
     expect(articles.body).not.toEqual(expect.arrayContaining([
@@ -315,6 +342,7 @@ describe("knowledge procedure proposal review", () => {
       expect.objectContaining({
         id: approval.body.articleId,
         source: "proposal",
+        proposerName: "Knowledge Proposal User",
         reviewerName: "Knowledge Proposal Admin",
         reviewedAt: expect.any(String),
       }),

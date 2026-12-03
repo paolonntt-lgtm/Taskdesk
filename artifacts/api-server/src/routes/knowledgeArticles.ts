@@ -2,9 +2,12 @@ import { Router, type IRouter } from "express";
 import { requireAuth, requireAdmin } from "../middlewares/auth";
 import { db, knowledgeArticlesTable, knowledgeProcedureProposalsTable, usersTable } from "@workspace/db";
 import { eq, and, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
 const router: IRouter = Router();
+const proposalAuthorsTable = alias(usersTable, "knowledge_proposal_authors");
+const proposalReviewersTable = alias(usersTable, "knowledge_proposal_reviewers");
 
 const ArticleBody = z.object({
   title: z.string().min(1).max(300),
@@ -20,7 +23,8 @@ router.get("/knowledge-articles", requireAuth, requireAdmin, async (req, res): P
     .select({
       article: knowledgeArticlesTable,
       proposalId: knowledgeProcedureProposalsTable.id,
-      reviewerName: usersTable.name,
+      proposerName: proposalAuthorsTable.name,
+      reviewerName: proposalReviewersTable.name,
       reviewedAt: knowledgeProcedureProposalsTable.reviewedAt,
     })
     .from(knowledgeArticlesTable)
@@ -32,13 +36,27 @@ router.get("/knowledge-articles", requireAuth, requireAdmin, async (req, res): P
         eq(knowledgeProcedureProposalsTable.status, "approved"),
       ),
     )
-    .leftJoin(usersTable, eq(usersTable.id, knowledgeProcedureProposalsTable.reviewedBy))
+    .leftJoin(
+      proposalAuthorsTable,
+      and(
+        eq(proposalAuthorsTable.id, knowledgeProcedureProposalsTable.createdBy),
+        eq(proposalAuthorsTable.organizationId, knowledgeProcedureProposalsTable.organizationId),
+      ),
+    )
+    .leftJoin(
+      proposalReviewersTable,
+      and(
+        eq(proposalReviewersTable.id, knowledgeProcedureProposalsTable.reviewedBy),
+        eq(proposalReviewersTable.organizationId, knowledgeProcedureProposalsTable.organizationId),
+      ),
+    )
     .where(orgId != null ? eq(knowledgeArticlesTable.organizationId, orgId) : sql`organization_id IS NULL`)
     .orderBy(sql`${knowledgeArticlesTable.updatedAt} DESC`);
 
-  const articles = rows.map(({ article, proposalId, reviewerName, reviewedAt }) => ({
+  const articles = rows.map(({ article, proposalId, proposerName, reviewerName, reviewedAt }) => ({
     ...article,
     source: proposalId == null ? "admin" : "proposal",
+    proposerName,
     reviewerName,
     reviewedAt,
   }));
