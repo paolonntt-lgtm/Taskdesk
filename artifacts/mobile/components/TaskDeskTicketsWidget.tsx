@@ -91,6 +91,50 @@ export function TaskDeskTicketsWidget({
         <TextWidget text="TaskDesk" style={{ color: "#0F62FE", fontSize: 15, fontWeight: "700" }} />
         <TextWidget text={`  ·  ${copy.widgetHeader}`} style={{ color: "#64748B", fontSize: 11 }} />
       </FlexWidget>
+      <FlexWidget style={{ flexDirection: "row", flexGap: 6, marginBottom: 8 }}>
+        <FlexWidget
+          clickAction="SET_TICKET_WIDGET_MODE"
+          clickActionData={{ mode: "open" }}
+          accessibilityLabel={copy.widgetOpenTickets}
+          style={{
+            flex: 1,
+            alignItems: "center",
+            justifyContent: "center",
+            height: 30,
+            paddingHorizontal: 6,
+            borderRadius: 9,
+            borderWidth: 1,
+            borderColor: isOpenMode ? "#0F62FE" : "#D8E2F0",
+            backgroundColor: isOpenMode ? "#0F62FE" : "#FFFFFF",
+          }}
+        >
+          <TextWidget
+            text={copy.widgetOpenShort}
+            style={{ color: isOpenMode ? "#FFFFFF" : "#334155", fontSize: 11, fontWeight: "700" }}
+          />
+        </FlexWidget>
+        <FlexWidget
+          clickAction="SET_TICKET_WIDGET_MODE"
+          clickActionData={{ mode: "assigned" }}
+          accessibilityLabel={copy.widgetAssignedTickets}
+          style={{
+            flex: 1,
+            alignItems: "center",
+            justifyContent: "center",
+            height: 30,
+            paddingHorizontal: 6,
+            borderRadius: 9,
+            borderWidth: 1,
+            borderColor: !isOpenMode ? "#0F62FE" : "#D8E2F0",
+            backgroundColor: !isOpenMode ? "#0F62FE" : "#FFFFFF",
+          }}
+        >
+          <TextWidget
+            text={copy.widgetAssignedShort}
+            style={{ color: !isOpenMode ? "#FFFFFF" : "#334155", fontSize: 11, fontWeight: "700" }}
+          />
+        </FlexWidget>
+      </FlexWidget>
       <FlexWidget style={{ flex: 1, flexDirection: "column" }}>
         {isOpenMode ? (
           <TicketSection
