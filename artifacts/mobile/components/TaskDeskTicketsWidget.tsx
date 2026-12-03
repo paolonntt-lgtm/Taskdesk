@@ -1,3 +1,5 @@
+"use no memo";
+
 import React from "react";
 import { FlexWidget, TextWidget } from "react-native-android-widget";
 import type { MobileWidgetSummary } from "@workspace/api-client-react";
@@ -75,6 +77,8 @@ export function TaskDeskTicketsWidget({
         padding: 12,
         flex: 1,
         flexDirection: "column",
+        width: "match_parent",
+        height: "match_parent",
       }}
     >
       <FlexWidget style={{ flexDirection: "row", alignItems: "center", marginBottom: 8 }}>
