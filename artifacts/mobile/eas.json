@@ -42,7 +42,8 @@
         "EXPO_PUBLIC_DOMAIN": "www.taskdesk.it"
       },
       "android": {
-        "buildType": "app-bundle"
+        "buildType": "app-bundle",
+        "image": "latest"
       },
       "channel": "production"
     }
