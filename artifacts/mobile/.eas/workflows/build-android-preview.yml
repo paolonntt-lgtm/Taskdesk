@@ -31,7 +31,7 @@ jobs:
             node --version
             test "$(node -p 'process.versions.node.split(".")[0]')" = "22"
             java -version
-            JAVA_MAJOR="$(java -version 2>&1 | sed -n '1s/.*version \"\\([0-9]*\\).*/\\1/p')"
+            JAVA_MAJOR="$(java -version 2>&1 | sed -n '1s/.*version "\([0-9]*\).*/\1/p')"
             if [ "$JAVA_MAJOR" != "17" ]; then
               echo "Expected Java 17, found ${JAVA_MAJOR:-unknown}"
               exit 1
