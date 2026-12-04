@@ -13,7 +13,8 @@
         "EAS_BUILD_NO_EXPO_GO_WARNING": "true"
       },
       "android": {
-        "buildType": "apk"
+        "buildType": "apk",
+        "image": "ubuntu-26.04-jdk-17-ndk-r27b-sdk-57"
       },
       "channel": "development"
     },
@@ -27,7 +28,7 @@
       },
       "android": {
         "buildType": "apk",
-        "image": "latest"
+        "image": "ubuntu-26.04-jdk-17-ndk-r27b-sdk-57"
       },
       "ios": {
         "image": "latest"
@@ -43,7 +44,7 @@
       },
       "android": {
         "buildType": "app-bundle",
-        "image": "latest"
+        "image": "ubuntu-26.04-jdk-17-ndk-r27b-sdk-57"
       },
       "channel": "production"
     }
